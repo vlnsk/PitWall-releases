@@ -1,0 +1,1996 @@
+(function () {
+'use strict';
+var KEY = 'pw_v1';
+var PRESETS = [['UDC Lviv', 'Zestino'], ['UDC Kyiv', 'Zestino'], ['Open Drift Kamianske', 'Таргум'], ['Open Drift Chayka', 'Таргум'], ['Street Liga', 'Таргум'], ['Bitlook', 'Таргум']];
+var TIRES = ['Таргум', 'Zestino', 'Ванлі'];
+var CATS0 = ['Паливо', 'Шиномонтаж', 'Їжа', 'Епіцентр', 'Готель', 'Гума', 'Запчастини', 'Вода+Напої', 'Інше'];
+var VENUES0 = ['ФЕО', 'Чайка', 'Колізей'];
+var ICON = {
+  spo: '<rect x="3" y="6" width="13" height="12" rx="2.5"/><path d="M16 10.5l5-3v9l-5-3z"/>',
+  dash: '<rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/>',
+  tire: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/>',
+  fuel: '<path d="M5 21V5a2 2 0 012-2h6a2 2 0 012 2v16M3 21h14M15 9h2a2 2 0 012 2v5a1.5 1.5 0 003 0V8l-3-3"/>',
+  cash: '<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M16 15h2"/>',
+  pil: '<circle cx="9" cy="8" r="3.5"/><path d="M2 20c0-4 3-6 7-6s7 2 7 6M16 4a3.5 3.5 0 010 7M18 14c2.5.6 4 2.4 4 6"/>',
+  log: '<path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/>',
+  rep: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+  set: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"/>'
+};
+
+function uid(p) { return p + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+function num(v) { var x = parseFloat(String(v == null ? '' : v).replace(/\s/g, '').replace(',', '.')); return isFinite(x) ? x : 0; }
+function fmt(n) { return (Math.round(n * 100) / 100).toLocaleString('uk-UA'); }
+function fmtH(n) { return Math.round(n).toLocaleString('uk-UA') + ' ₴'; }
+function sum(a, f) { var s = 0; for (var i = 0; i < a.length; i++) s += (+f(a[i]) || 0); return s; }
+function $(id) { return document.getElementById(id); }
+function $$(s) { return Array.prototype.slice.call(document.querySelectorAll(s)); }
+function dayStr(ts) { try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Kyiv' }).format(new Date(ts)); } catch (e) { return new Date(ts).toISOString().slice(0, 10); } }
+function hhmm(ts) { try { return new Intl.DateTimeFormat('uk-UA', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Kyiv' }).format(new Date(ts)); } catch (e) { return ''; } }
+function dm(d) { var p = (d || '').split('-'); return p.length === 3 ? p[2] + '.' + p[1] : '—'; }
+
+/* ---------- state ---------- */
+function newEvent(o) {
+  var e = { id: uid('e'), name: 'Новий етап', mode: 'comp', venue: '', tire: 'Таргум', start: '', end: '', budget: 0, tiresReady: 0, barrel: 0, fuelFmt: 'barrel', cans0: 0, pids: null, carMap: {} };
+  for (var k in o) e[k] = o[k];
+  return e;
+}
+function fresh() {
+  var e = newEvent({});
+  var names = ['Антон', 'Артем', 'Богдан', 'Стефан', 'Кирилл', 'Влад'];
+  return normalize({
+    v: 2, cur: e.id, events: [e],
+    pilots: names.map(function (n) { return { id: uid('p'), name: n, num: '', carId: '', notes: '' }; }),
+    cars: [], sessions: ['Треня', 'Квала', 'TOP32'], cats: CATS0.slice(),
+    tires: { fund: 0, bu: 0, written: 0 }, log: []
+  });
+}
+function normalize(s) {
+  s.v = 2;
+  s.venues = s.venues && s.venues.length ? s.venues : VENUES0.slice();
+  s.cap = +s.cap > 0 ? +s.cap : 20;
+  s.chat = s.chat || [];
+  s.clips = s.clips || [];
+  s.sync = s.sync || {};
+  var sy = s.sync; sy.url = sy.url || ''; sy.token = sy.token || ''; sy.auto = sy.auto !== false; sy.queue = sy.queue || []; sy.last = sy.last || 0; sy.err = sy.err || '';
+  s.events.forEach(function (e) {
+    e.mode = e.mode || 'comp'; e.venue = e.venue || ''; e.fuelFmt = e.fuelFmt || 'barrel'; e.cans0 = +e.cans0 || 0;
+    if (!Array.isArray(e.pids)) e.pids = (s.pilots || []).map(function (p) { return p.id; });
+    e.carMap = e.carMap || {};
+  });
+  s.cars = s.cars || [];
+  s.cars.forEach(function (c) {
+    c.pilotId = c.pilotId || ''; c.season = c.season || ''; c.purpose = c.purpose || 'comp'; c.photos = c.photos || []; c.parts = c.parts || [];
+    c.desc = c.desc || ''; c.spec = c.spec || {};
+  });
+  s.ui = s.ui || {}; s.ui.day = !!s.ui.day; s.ui.big = !!s.ui.big; s.ui.spWifi = s.ui.spWifi !== false; s.tg = s.tg || { token: '', chat: '', thread: '', title: '', auto: false }; s.ui.spFree = !!s.ui.spFree;
+  s.timer = s.timer || {}; s.timer.run = !!s.timer.run; s.timer.start = +s.timer.start || 0; s.timer.acc = +s.timer.acc || 0;
+  (s.pilots || []).forEach(function (p) {
+    p.photo = p.photo || '';
+    if (p.carId) s.cars.forEach(function (c) { if (c.id === p.carId && !c.pilotId) c.pilotId = p.id; });
+  });
+  return s;
+}
+function load() {
+  try { var s = JSON.parse(localStorage.getItem(KEY)); if (s && (s.v === 1 || s.v === 2) && s.events && s.events.length) return normalize(s); } catch (e) {}
+  return fresh();
+}
+var S = load();
+var TEAM_UDL = [['антон', 'anton-dziuba'], ['артем', 'artem-khorolskyi'], ['богдан', 'bohdan-chabak'], ['влад', 'vladyslav-konstantynovskyi'], ['стефан', 'stefan-blahovisnyi'], ['кирил', 'cheplyhin-kyrylo']];
+(function () { var ch = 0; (S.pilots || []).forEach(function (p) { if (p.udl) return; var n = String(p.name || '').toLowerCase(); TEAM_UDL.forEach(function (t) { if (!p.udl && n.indexOf(t[0]) === 0) { p.udl = t[1]; ch = 1; } }); }); if (ch) try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} })();
+var ui = { spMode: 'cam', spPilot: '', spSes: '', spDel: '', setOpen: '', newOpen: false, anim: true, slide: '', catEdit: -1, sh: null, f: {}, lf: 'all', tab: 'dash', edit: null, pay: 'cash', pilot: '', ses: '', cat: '', pSel: '', newMode: 'comp', canSel: '' };
+function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('Не вдалося зберегти'); } }
+function ev() { for (var i = 0; i < S.events.length; i++) if (S.events[i].id === S.cur) return S.events[i]; S.cur = S.events[0].id; return S.events[0]; }
+function evById(id) { for (var i = 0; i < S.events.length; i++) if (S.events[i].id === id) return S.events[i]; return null; }
+function L() { return S.log.filter(function (l) { return l.ev === S.cur; }); }
+function isTrain(e) { return (e || ev()).mode === 'train'; }
+function pilotById(id) { for (var i = 0; i < S.pilots.length; i++) if (S.pilots[i].id === id) return S.pilots[i]; return null; }
+function carById(id) { for (var i = 0; i < S.cars.length; i++) if (S.cars[i].id === id) return S.cars[i]; return null; }
+function carsOf(p) { return S.cars.filter(function (c) { return c.pilotId === p.id; }); }
+function carFor(p) {
+  var want = isTrain() ? 'train' : 'comp', cs = carsOf(p), i;
+  for (i = 0; i < cs.length; i++) if (cs[i].purpose === want) return cs[i];
+  return cs[0] || carById(p.carId) || null;
+}
+function sessionsFor(e) { e = e || ev(); return isTrain(e) ? ['Треня'] : S.sessions.slice(); }
+function isIn(p, e) { e = e || ev(); return e.pids.indexOf(p.id) >= 0; }
+function active(e) { e = e || ev(); return S.pilots.filter(function (p) { return isIn(p, e); }); }
+function carOf(p, e) { e = e || ev(); var id = e.carMap[p.id], c = id ? carById(id) : null; if (c && c.pilotId === p.id) return c; return carFor(p); }
+function addToEvent(p) { var e = ev(); if (e.pids.indexOf(p.id) < 0) { e.pids.push(p.id); enqEvent(e); } }
+function dispName(e) { var n = e.name || ''; if (isTrain(e)) { var m = n.replace(/^тренування\s+/i, ''); if (m) return m; } return n; }
+function evSub(e) {
+  var n = (e.name || '').toLowerCase(), dt = e.start ? dm(e.start) + (e.end ? '–' + dm(e.end) : '') : '';
+  return [isTrain(e) ? e.venue : e.tire, dt].filter(function (x) { return x && n.indexOf(String(x).toLowerCase()) < 0; }).join(' · ');
+}
+function purposeRu(v) { return v === 'train' ? 'Тренування' : 'Змагання'; }
+
+var tt, tUndo = null;
+function toast(t, undo) {
+  var e = $('toast'); $('tt').textContent = t; tUndo = undo || null; e.classList.toggle('u', !!undo); e.classList.add('show');
+  clearTimeout(tt); tt = setTimeout(function () { e.classList.remove('show'); tUndo = null; }, undo ? 5500 : 1800);
+}
+function applyPrefs() {
+  document.body.classList.toggle('day', !!S.ui.day); document.body.classList.toggle('xl', !!S.ui.big);
+  var m = document.querySelector('meta[name=theme-color]'); if (m) m.setAttribute('content', S.ui.day ? '#f3f1ec' : '#0b0b0d');
+}
+var PALETTE = ['#2a2a2f', '#323238', '#3a3a41', '#26262b', '#2e2e34', '#36363d'];
+function hue(name) { var h = 0, i; name = String(name || ''); for (i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) >>> 0; return PALETTE[h % PALETTE.length]; }
+function pav(p, cls) {
+  if (typeof p === 'string') p = { name: p, photo: '' };
+  return '<span class="av in sm ' + (cls || '') + '"' + (p.photo ? ' data-pid="' + p.photo + '"' : '') + ' style="background-color:' + hue(p.name) + '">' + esc(String(p.name || '?').charAt(0).toUpperCase()) + '</span>';
+}
+
+/* ---------- calc ---------- */
+function cansState(e, list) {
+  var cap = S.cap, cans = [], i;
+  for (i = 0; i < (+e.cans0 || 0); i++) cans.push(cap);
+  list.slice().sort(function (a, b) { return a.ts - b.ts; }).forEach(function (x) {
+    if (x.t === 'can_new') cans.push(Math.min(cap, +x.l || 0));
+    else if (x.t === 'can_use' && cans[x.n - 1] != null) cans[x.n - 1] = Math.max(0, cans[x.n - 1] - (+x.l || 0));
+    else if (x.t === 'can_fill' && cans[x.n - 1] != null) cans[x.n - 1] = Math.min(cap, cans[x.n - 1] + (+x.l || 0));
+  });
+  return cans;
+}
+function calc() {
+  var e = ev(), l = L();
+  var rep = l.filter(function (x) { return x.t === 'tire_replace'; });
+  var mnt = l.filter(function (x) { return x.t === 'tire_mount'; });
+  var fb = l.filter(function (x) { return x.t === 'fuel_barrel'; });
+  var fc = l.filter(function (x) { return x.t === 'fuel_canister'; });
+  var cl = l.filter(function (x) { return /^can_/.test(x.t); });
+  var ex = l.filter(function (x) { return x.t === 'expense'; });
+  var tms = l.filter(function (x) { return x.t === 'time'; });
+  var replaced = sum(rep, function (x) { return x.qty; }), mounted = sum(mnt, function (x) { return x.qty; });
+  var barrelIn = (+e.barrel || 0) + sum(fb, function (x) { return x.l; }), out = sum(fc, function (x) { return x.l; });
+  var spent = sum(ex, function (x) { return x.amt; });
+  var byCat = {}; ex.forEach(function (x) { var k = x.cat || 'Інше'; byCat[k] = (byCat[k] || 0) + (+x.amt || 0); });
+  var cans = cansState(e, cl), canTotal = sum(cans, function (x) { return x; });
+  var cm = e.fuelFmt === 'cans';
+  return {
+    e: e, l: l, tms: tms, timeSaved: sum(tms, function (x) { return x.ms; }), timeMs: sum(tms, function (x) { return x.ms; }) + elapsed(), rep: rep, mnt: mnt, fb: fb, fc: fc, cl: cl, ex: ex, replaced: replaced, mounted: mounted,
+    ready: (+e.tiresReady || 0) + mounted - replaced, barrelIn: barrelIn, out: out, left: barrelIn - out,
+    cans: cans, canTotal: canTotal, cm: cm, fuelUsed: cm ? sum(cl.filter(function (x) { return x.t === 'can_use'; }), function (x) { return +x.l || 0; }) : out, fuelTotal: cm ? canTotal + sum(cl.filter(function (x) { return x.t === 'can_use'; }), function (x) { return +x.l || 0; }) : barrelIn, fuelNow: cm ? canTotal : barrelIn - out,
+    spent: spent, budget: +e.budget || 0, byCat: byCat,
+    cash: sum(ex.filter(function (x) { return x.pay === 'cash'; }), function (x) { return x.amt; }),
+    card: sum(ex.filter(function (x) { return x.pay === 'card'; }), function (x) { return x.amt; })
+  };
+}
+
+function desc(l) {
+  if (l.t === 'tire_replace') return ['Заміна', '#f50a0b', esc(l.pilot || '—') + ' · ' + esc(l.ses || '—'), fmt(l.qty) + ' шт'];
+  if (l.t === 'tire_mount') return ['Монтаж', '#f50a0b', esc(l.note || 'в готову'), '+' + fmt(l.qty) + ' шт'];
+  if (l.t === 'fuel_barrel') return ['Бочка', '#c9c9cf', esc(l.note || 'у бочку'), '+' + fmt(l.l) + ' л'];
+  if (l.t === 'fuel_canister') return ['Каністра', '#c9c9cf', esc(l.note || 'з бочки'), fmt(l.l) + ' л'];
+  if (l.t === 'can_new') return ['Каністра', '#c9c9cf', 'нова №' + (l.n || '?'), '+' + fmt(l.l) + ' л'];
+  if (l.t === 'can_use') return ['Каністра', '#c9c9cf', '№' + l.n + ' використано', '−' + fmt(l.l) + ' л'];
+  if (l.t === 'can_fill') return ['Каністра', '#c9c9cf', '№' + l.n + ' долили', '+' + fmt(l.l) + ' л'];
+  if (l.t === 'time') return ['Час', '#8e8e97', esc(l.note || 'тренування'), dfmt(l.ms)];
+  return [esc(l.cat || 'Інше'), '#f2f2f2', esc(l.note || '') + (l.pay === 'cash' ? ' · гот' : l.pay === 'card' ? ' · безнал' : ''), fmtH(l.amt)];
+}
+function feedRows(list, n) {
+  var s = list.slice().sort(function (a, b) { return b.ts - a.ts; }).slice(0, n);
+  if (!s.length) return '<div class="empty">Записів ще немає.</div>';
+  return s.map(function (l) {
+    var d = desc(l);
+    var vc = clipFor(l);
+    return '<div class="fr"><span class="tm">' + hhmm(l.ts) + '</span><span><span class="bg" style="color:' + d[1] + '">' + d[0] + '</span>' + d[2] + (vc ? ' <button class="vlink" data-act="spPlayId" data-id="' + vc.id + '" aria-label="Відео заїзду"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10.5l5-3v9l-5-3z"/></svg></button>' : '') + '</span><span class="am">' + d[3] + '</span><button class="x" data-act="del" data-id="' + l.id + '" aria-label="Видалити">×</button></div>';
+  }).join('');
+}
+function canGrid(levels, cap) {
+  if (!levels.length) return '<div class="empty">Каністр ще немає.</div>';
+  return '<div class="cans">' + levels.map(function (l, i) {
+    return '<div class="cn" style="--i:' + i + '"><div class="cw">' + canSvg(l, cap, i) + '<span class="cv">' + fmt(l) + '</span></div><small>№' + (i + 1) + '</small></div>';
+  }).join('') + '</div>';
+}
+
+/* ---------- sync to Google Sheets (Apps Script web app) ---------- */
+var USER_SVG = '<svg viewBox="0 0 48 48"><circle cx="24" cy="17" r="8"/><path d="M8 42c1-9 8-14 16-14s15 5 16 14"/></svg>';
+var SPEC = [['engine', 'Двигун', 'напр. 2JZ-GTE 3.0 turbo'], ['power', 'Потужність', 'к.с.'], ['trans', 'КПП / трансмісія', ''], ['diff', 'Диференціал', ''], ['susp', 'Підвіска', ''], ['brakes', 'Гальма', ''], ['body', 'Кузов / аеро', ''], ['other', 'Інше', '']];
+var CAR_SVG = '<svg viewBox="0 0 64 40"><path d="M5 29h54M9 29l6-11h22l9 11M19 29a4.5 4.5 0 109 0M41 29a4.5 4.5 0 109 0"/></svg>';
+function sheetOf(l) { return /^tire/.test(l.t) ? 'Гума' : l.t === 'expense' ? 'Витрати' : l.t === 'time' ? 'Час' : 'Паливо'; }
+function stamp(l) { return (l.day || dayStr(l.ts)) + ' ' + hhmm(l.ts); }
+function rowFor(l) {
+  var e = evById(l.ev), en = e ? e.name : '', p, car;
+  if (l.t === 'tire_replace' || l.t === 'tire_mount') {
+    p = null; S.pilots.forEach(function (x) { if (x.name === l.pilot) p = x; }); car = p ? carOf(p, e || ev()) : null;
+    return [stamp(l), en, l.t === 'tire_mount' ? '' : (l.pilot || ''), car ? car.name : '', l.ses || '', l.t === 'tire_mount' ? 'Шиномонтаж' : 'Заміна', l.qty || 0, l.id];
+  }
+  if (l.t === 'expense') return [stamp(l), en, l.cat || 'Інше', l.amt || 0, l.pay === 'card' ? 'Безнал' : 'Готівка', l.note || '', l.id];
+  if (l.t === 'time') return [stamp(l), en, dfmt(l.ms), Math.round((+l.ms || 0) / 60000), l.note || '', l.id];
+  var act = { fuel_barrel: 'У бочку', fuel_canister: 'У каністру', can_new: 'Нова каністра', can_use: 'Використано', can_fill: 'Долили' }[l.t] || l.t;
+  return [stamp(l), en, act, l.l || 0, l.n || '', l.note || '', l.id];
+}
+function q(item) { S.sync.queue.push(item); save(); setSyncUI(); syncSoon(1500); }
+function enqLog(l) { q({ op: 'add', sheet: sheetOf(l), id: l.id, row: rowFor(l) }); }
+function partText(e) { return active(e).map(function (p) { var c = carOf(p, e); return p.name + (c ? ' (' + c.name + ')' : ''); }).join(', '); }
+function enqEvent(e) { q({ op: 'upsert', sheet: 'Події', id: e.id, row: [e.name, e.start || '', e.mode === 'train' ? 'Тренування' : 'Змагання', e.venue || '', e.tire || '', e.fuelFmt === 'cans' ? 'Тільки каністри' : 'Бочка + каністри', +e.budget || 0, null, e.id, partText(e)] }); }
+function enqPilot(p) { var c = carFor(p); q({ op: 'upsert', sheet: 'Пілоти', id: p.id, row: [p.name, p.num || '', c ? c.name : '', p.notes || '', p.id, null] }); }
+function specText(c) { var o = []; SPEC.forEach(function (f) { if (f[0] !== 'engine' && c.spec && c.spec[f[0]]) o.push(f[1] + ': ' + c.spec[f[0]]); }); if ((c.parts || []).length) o.push('Тюнінг: ' + c.parts.join(', ')); return o.join('; '); }
+function enqCar(c) { var p = pilotById(c.pilotId); q({ op: 'upsert', sheet: 'Авто', id: c.id, row: [p ? p.name : '', c.name, c.season || '', purposeRu(c.purpose), (c.spec && c.spec.engine) || '', specText(c), null, [c.desc, c.notes].filter(Boolean).join(' · '), c.id] }); }
+var syncing = false, syncT = null;
+function syncSoon(ms) { clearTimeout(syncT); syncT = setTimeout(function () { syncNow(false); }, ms || 1500); }
+function prep(it) {
+  if (it.op !== 'photo') return Promise.resolve(it);
+  return pGet(it.photoId).then(function (b) {
+    if (!b) return { op: 'skip' };
+    return blobB64(b).then(function (d) { var c = it.carId ? carById(it.carId) : null, p = c ? pilotById(c.pilotId) : (it.pilotId ? pilotById(it.pilotId) : null); return { op: 'photo', carId: it.carId || '', pilotId: it.pilotId || '', carName: c ? c.name : 'профіль', pilot: p ? p.name : '', name: it.photoId + '.jpg', data: d }; });
+  }).catch(function () { return { op: 'skip' }; });
+}
+function syncNow(manual) {
+  var sy = S.sync;
+  if (!sy.url) { if (manual) toast('Вкажи адресу скрипта'); return Promise.resolve(); }
+  if (syncing) return Promise.resolve();
+  if (!sy.queue.length) { if (manual) toast('Черга порожня'); return Promise.resolve(); }
+  if (!manual && !sy.auto) return Promise.resolve();
+  syncing = true; setSyncUI();
+  var batch = sy.queue.slice(0, 25);
+  return Promise.all(batch.map(prep)).then(function (items) {
+    return fetch(sy.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ token: sy.token, items: items }) }).then(function (r) { return r.json(); });
+  }).then(function (r) {
+    if (!r || !r.ok) throw new Error(r && r.error || 'помилка');
+    sy.queue = sy.queue.filter(function (x) { return batch.indexOf(x) < 0; }); sy.last = Date.now(); sy.err = ''; save(); syncing = false; setSyncUI();
+    if (sy.queue.length) syncSoon(300); else if (manual) toast('Синхронізовано');
+    if (ui.tab === 'set' && !(document.activeElement && /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName))) render();
+  }).catch(function (e) {
+    syncing = false; sy.err = String(e && e.message || e); save(); setSyncUI(); syncSoon(30000);
+    if (manual) toast('Немає звʼязку з таблицею');
+  });
+}
+function setSyncUI() {
+  var el = $('hSy'), sy = S.sync; if (!el) return;
+  var st, cls = '';
+  if (!sy.url) { st = 'таблиця не підключена'; cls = 'off'; }
+  else if (syncing) { st = 'запис у таблицю…'; cls = 'amb'; }
+  else if (sy.queue.length) { st = 'у черзі ' + sy.queue.length; cls = 'amb'; }
+  else { st = 'синхронізовано'; }
+  el.innerHTML = '<i class="dt ' + cls + '"></i>' + st;
+}
+
+/* ---------- photos (IndexedDB) ---------- */
+var _db = null, urlCache = {};
+function idb() {
+  return new Promise(function (res, rej) {
+    if (_db) return res(_db);
+    var r = indexedDB.open('pw_photos', 1);
+    r.onupgradeneeded = function () { r.result.createObjectStore('p'); };
+    r.onsuccess = function () { _db = r.result; res(_db); };
+    r.onerror = function () { rej(r.error); };
+  });
+}
+function pPut(id, blob) { return idb().then(function (d) { return new Promise(function (res, rej) { var t = d.transaction('p', 'readwrite'); t.objectStore('p').put(blob, id); t.oncomplete = res; t.onerror = function () { rej(t.error); }; }); }); }
+function pGet(id) { return idb().then(function (d) { return new Promise(function (res, rej) { var r = d.transaction('p').objectStore('p').get(id); r.onsuccess = function () { res(r.result); }; r.onerror = function () { rej(r.error); }; }); }); }
+function pDel(id) { return idb().then(function (d) { return new Promise(function (res) { var t = d.transaction('p', 'readwrite'); t.objectStore('p').delete(id); t.oncomplete = res; t.onerror = res; }); }); }
+function pUrl(id) { if (urlCache[id]) return Promise.resolve(urlCache[id]); return pGet(id).then(function (b) { return b ? (urlCache[id] = URL.createObjectURL(b)) : ''; }).catch(function () { return ''; }); }
+function blobB64(b) { return new Promise(function (res, rej) { var r = new FileReader(); r.onload = function () { res(String(r.result).split(',')[1]); }; r.onerror = rej; r.readAsDataURL(b); }); }
+function hydrate() { $$('[data-pid]').forEach(function (el) { pUrl(el.getAttribute('data-pid')).then(function (u) { if (u && el.isConnected) { el.style.backgroundImage = 'url(' + u + ')'; el.classList.add('has'); } }); }); }
+function shrink(file) {
+  return new Promise(function (res, rej) {
+    var url = URL.createObjectURL(file), im = new Image();
+    im.onload = function () {
+      var m = 1280, w = im.width, h = im.height, k = Math.min(1, m / Math.max(w, h)), c = document.createElement('canvas');
+      c.width = Math.round(w * k); c.height = Math.round(h * k); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url); c.toBlob(function (b) { b ? res(b) : rej(new Error('blob')); }, 'image/jpeg', 0.8);
+    };
+    im.onerror = function () { URL.revokeObjectURL(url); rej(new Error('img')); };
+    im.src = url;
+  });
+}
+function thumb(c, cls) {
+  var pid = c.photos && c.photos[0];
+  return '<div class="th ' + (cls || '') + '"' + (pid ? ' data-pid="' + pid + '"' : '') + '>' + CAR_SVG + '</div>';
+}
+
+/* ---------- views ---------- */
+function addLog(o, quiet, msg) {
+  o.id = uid('l'); o.ts = Date.now(); o.day = dayStr(o.ts); o.ev = S.cur;
+  if (o.t === 'can_new') o.n = cansState(ev(), L().filter(function (x) { return /^can_/.test(x.t); })).length + 1;
+  S.log.push(o); save(); enqLog(o);
+  if (quiet) { renderHdr(); } else { render(); toast(msg || 'Записано', function () { rmLog(o.id); toast('Скасовано'); }); }
+  return o;
+}
+function rmLog(id) {
+  var rec = null; S.log.forEach(function (x) { if (x.id === id) rec = x; });
+  if (!rec) return null;
+  S.log = S.log.filter(function (x) { return x.id !== id; }); save(); q({ op: 'del', sheet: sheetOf(rec), id: id }); render();
+  return rec;
+}
+function kfmt(n) { return n >= 10000 ? (n / 1000).toFixed(1).replace('.', ',') + 'к' : fmt(n); }
+var UPD = { api: 'https://api.github.com/repos/vlnsk/PitWall-releases/contents/version.json?ref=main', at: 0, src: 'https://raw.githubusercontent.com/vlnsk/PitWall-releases/main/version.json', info: null, err: false, busy: false };
+function updNew() { return !!(isNative() && UPD.info && +UPD.info.code > +(window.APP_CODE || 0) && window.APP_CODE); }
+function updCheck(manual) {
+  if (UPD.busy) return; UPD.busy = true;
+  UPD.at = Date.now();
+  fetch(UPD.api, { cache: 'no-store', headers: { Accept: 'application/vnd.github.raw+json' } }).then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+    .catch(function () { return fetch(UPD.src + '?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); }); }).then(function (j) {
+    UPD.info = j; UPD.err = false;
+    if (manual) toast(updNew() ? 'Є нова версія ' + (j.build || j.name) : 'Встановлена остання версія');
+  }).catch(function () { UPD.err = true; if (manual) toast('Сервер оновлень недоступний'); }).then(function () { UPD.busy = false; if (ui.tab === 'set' || ui.tab === 'dash') render(); });
+}
+function updGo() { if (!UPD.info || !UPD.info.apk) return updCheck(true); toast('Завантажую оновлення…'); if (window.PWNative && PWNative.open) nat('open', UPD.info.apk); else location.href = UPD.info.apk; }
+function alerts(c) {
+  var a = [], sy = S.sync;
+  if (c.budget && c.spent > c.budget) a.push(['e', 'Бюджет перевищено']);
+  else if (c.budget && c.spent / c.budget > .85) a.push(['w', 'Бюджет ' + Math.round(c.spent / c.budget * 100) + '%']);
+  if (((+c.e.tiresReady || 0) + c.mounted) > 0) { if (c.ready <= 0) a.push(['e', 'Готової гуми немає']); else if (c.ready <= 2) a.push(['w', 'Гуми лишилось ' + fmt(c.ready)]); }
+  if (c.cm) { if (c.cans.length && c.canTotal < S.cap) a.push(['w', 'Пального менше каністри']); }
+  else if (c.barrelIn > 0 && c.left < S.cap) a.push(['w', 'У бочці майже порожньо']);
+  if (sy.url && sy.err) a.push(['e', 'Помилка таблиці']); else if (sy.url && sy.queue.length > 5) a.push(['w', 'Не відправлено: ' + sy.queue.length]);
+  if (!a.length) return '';
+  return '<div class="al">' + a.map(function (x) { return '<span class="' + x[0] + '">' + esc(x[1]) + '</span>'; }).join('') + '</div>';
+}
+var WH = '<svg viewBox="0 0 40 40" aria-hidden="true"><use href="#wheel"/></svg>';
+function canSvg(level, cap, i) {
+  var pc = Math.max(0, Math.min(1, level / cap)), y = (46 - 32 * pc).toFixed(1), id = 'cc' + i, body = 'M7 14h17l9 7v21a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4V16a2 2 0 0 1 2-2z';
+  return '<svg viewBox="0 0 40 50" class="can" aria-hidden="true"><defs><clipPath id="' + id + '"><path d="' + body + '"/></clipPath></defs>' +
+    '<g clip-path="url(#' + id + ')"><rect x="0" y="12" width="40" height="36" class="cbg"/><rect class="cfl" x="0" y="' + y + '" width="40" height="' + (48 - y) + '"/></g>' +
+    '<path class="cln" d="M5 25h28M5 34h28"/><path class="cbd" d="' + body + '"/><path class="cbd" d="M8 14V9a3 3 0 0 1 3-3h7a3 3 0 0 1 3 3v5"/><rect class="ccap" x="25" y="8" width="7" height="7" rx="1.5"/></svg>';
+}
+function updBar() { if (!isNative() && !isStandalone() && /iPhone|iPad|iPod/.test(navigator.userAgent)) return '<button class="upd" data-tab="set" data-open="ip"><b>Встановіть Pit Wall на екран</b><span>Як?</span></button>'; return updNew() ? '<button class="upd" data-act="update"><b>Нова версія ' + esc(UPD.info.build || UPD.info.name) + '</b><span>Оновити</span></button>' : ''; }
+function vDash() {
+  var c = calc(), e = c.e, t = S.timer, el = elapsed(), ps = active(e);
+  var pq = {}; c.rep.forEach(function (x) { pq[x.pilot] = (pq[x.pilot] || 0) + (+x.qty || 0); });
+  var mx = 1; ps.forEach(function (p) { mx = Math.max(mx, pq[p.name] || 0); });
+  var rail = ps.length ? '<div class="rw"><span class="kl">Пілоти · ' + ps.length + '</span></div><div class="rail' + (ps.length > 3 ? ' many' : '') + '">' + ps.map(function (p, i) { var n = pq[p.name] || 0, car = carOf(p, e); return '<div class="pr" style="--i:' + i + '"><button class="prm" data-act="goPilot" data-id="' + p.id + '">' + pav(p) + '<b>' + esc(p.name) + '</b></button><button class="prc" data-act="carPick" data-id="' + p.id + '"><span>' + (car ? esc(car.name) : 'обрати авто') + '</span><i></i></button><span class="am">' + fmt(n) + ' <span class="tm">шт</span></span><div class="mb"><i style="width:' + (n / mx * 100) + '%"></i></div></div>'; }).join('') + '</div>' :
+    '<div class="cd"><div class="empty-cta"><div class="kl">Пілоти</div><div class="empty">' + (S.pilots.length ? 'Обери, хто їде на цю подію, і з яким авто.' : 'Спочатку додай пілотів у вкладці «Команда».') + '</div><button class="btn s" data-tab="' + (S.pilots.length ? 'set' : 'pil') + '" data-open="pt">' + (S.pilots.length ? 'Обрати учасників' : 'Додати пілотів') + '</button></div></div>';
+  var hero = '<div class="cd hero"><div class="rw"><span class="live' + (t.run ? ' on' : '') + '"><i></i>' + (t.run ? 'Сесія іде' : el ? 'Пауза' : 'Таймер') + '</span><button class="tgo" data-act="tmGo" aria-label="' + (t.run ? 'Пауза' : 'Старт') + '"><svg viewBox="0 0 24 24">' + (t.run ? '<path d="M8 5v14M16 5v14"/>' : '<path d="M8 5l11 7-11 7z"/>') + '</svg></button></div>' +
+    '<div class="clock" id="hclk" data-act="shGo" data-v="time">' + dfmt(el) + '</div></div>';
+  var fuel;
+  if (c.cm) fuel = '<div class="rw"><span class="kl">Каністри · ' + fmt(S.cap) + ' л</span><span class="am">' + fmt(c.canTotal) + ' л <span class="tm">залишок</span></span></div>' + canGrid(c.cans.slice(0, 8), S.cap);
+  else { var bp = c.barrelIn > 0 ? Math.max(0, Math.min(100, c.left / c.barrelIn * 100)) : 0; fuel = '<div class="bar-w"><div class="bcan">' + canSvg(bp, 100, 'b') + '</div><div style="display:flex;flex-direction:column;gap:6px;min-width:0"><div class="kl">Бочка</div><div class="big" style="font-size:32px">' + fmt(c.left) + '<small> л</small></div><div class="tm">в каністри: ' + fmt(c.out) + ' л</div></div></div>'; }
+  var kpi = '<div class="cd">' + fuel + '</div>';
+  var total = (+e.tiresReady || 0) + c.mounted, tiles = Math.min(24, Math.max(0, Math.round(total))), f = Math.max(0, Math.min(tiles, Math.round(c.ready))), u = Math.max(0, Math.min(tiles - f, Math.round(c.replaced))), tg = '', i;
+  for (i = 0; i < tiles; i++) tg += '<i class="wh ' + (i < f ? 'f' : i < f + u ? 'u' : 'z') + '" style="--i:' + i + '">' + WH + '</i>';
+  var tires = total <= 0 ?
+    '<div class="cd"><div class="empty-cta"><div class="kl">Гума</div><div class="empty">Скільки шин на дисках на старті? Без цього залишок гуми не порахувати.</div><button class="btn s" data-tab="set" data-open="tc">Задати в налаштуваннях</button></div></div>' :
+    '<div class="cd"><div class="rw"><span class="kl">Гума · ' + fmt(c.ready) + ' з ' + fmt(total) + '</span><span class="tm">замінено ' + fmt(c.replaced) + '</span></div><div class="tg" style="--c:' + Math.max(1, Math.min(12, tiles <= 12 ? tiles : Math.ceil(tiles / 2))) + ';--r:' + (tiles <= 12 ? 1 : 2) + '">' + tg + '</div></div>';
+  return updBar() + '<section class="d-pil">' + rail + '</section>' + hero + alerts(c) + kpi.replace('<div class="cd">', '<div class="cd d-fuel">') + tires.replace('<div class="cd">', '<div class="cd d-tire">');
+}
+function vLog() {
+  var c = calc(), F = { all: /./, tire: /^tire/, fuel: /^(fuel|can_)/, cash: /^expense$/, time: /^time$/ }, f = ui.lf || 'all';
+  var names = [['all', 'Усе'], ['tire', 'Гума'], ['fuel', 'Паливо'], ['cash', 'Витрати'], ['time', 'Час']];
+  var list = c.l.filter(function (x) { return F[f].test(x.t); }).sort(function (a, b) { return b.ts - a.ts; }).slice(0, 300), groups = [], today = dayStr(Date.now());
+  list.forEach(function (x) { var g = groups.length && groups[groups.length - 1].d === x.day ? groups[groups.length - 1] : (groups.push({ d: x.day, a: [] }), groups[groups.length - 1]); g.a.push(x); });
+  return '<div class="flt">' + names.map(function (n) { return '<button' + (f === n[0] ? ' class="on"' : '') + ' data-act="lf" data-v="' + n[0] + '">' + n[1] + '</button>'; }).join('') + '</div>' +
+    '<div class="cd">' + (groups.length ? groups.map(function (g) { return '<div class="dh">' + (g.d === today ? 'Сьогодні' : dm(g.d)) + '</div>' + feedRows(g.a, 300); }).join('') : '<div class="empty">Записів ще немає. Натисни «+» і додай перший.</div>') + '</div>';
+}
+/* ---------- звіт ---------- */
+var SCOL = ['#f50a0b', '#f2f2f2', '#8e8e97', '#56565d', '#b80708', '#c9c9cf'];
+var CCOL = ['#f50a0b', '#f2f2f2', '#8e8e97', '#56565d', '#b80708', '#c9c9cf'];
+function repData(c) {
+  var sess = sessionsFor(c.e); c.rep.forEach(function (x) { if (x.ses && sess.indexOf(x.ses) < 0) sess.push(x.ses); });
+  var names = S.pilots.map(function (p) { return p.name; }); c.rep.forEach(function (x) { if (x.pilot && names.indexOf(x.pilot) < 0) names.push(x.pilot); });
+  var rows = names.map(function (n) { var per = sess.map(function (s) { return sum(c.rep.filter(function (x) { return x.pilot === n && x.ses === s; }), function (x) { return x.qty; }); }); return { n: n, per: per, t: sum(per, function (v) { return v; }) }; }).filter(function (r) { return r.t > 0; }).sort(function (a, b) { return b.t - a.t; });
+  var cats = Object.keys(c.byCat).map(function (k) { return [k, c.byCat[k]]; }).filter(function (x) { return x[1] > 0; }).sort(function (a, b) { return b[1] - a[1]; });
+  var top = cats.slice(0, 5), rest = sum(cats.slice(5), function (x) { return x[1]; }); if (rest > 0) top.push(['Інше', rest]);
+  return { sess: sess, rows: rows, cats: top };
+}
+function fuelLine(c) { return c.cm ? 'Каністри: ' + c.cans.length + ' шт · ' + fmt(c.canTotal) + ' л' : 'Бочка: ' + fmt(c.left) + ' л · в каністри ' + fmt(c.out) + ' л'; }
+function vRep() {
+  var ic = function (d2) { return '<svg viewBox="0 0 24 24">' + d2 + '</svg>'; };
+  return '<div class="rise" style="--d:0;display:flex;flex-direction:column;gap:10px"><span class="kl">Картка</span><canvas class="rcv" id="rcv"></canvas></div>' +
+    '<div class="cd rise" style="--d:1"><span class="kl">Поділитись</span><div class="shr"><button data-act="shareCard">' + ic('<path d="M21 3L10 14M21 3l-7 18-4-7-7-4z"/>') + 'Картка</button><button data-act="sharePdf">' + ic('<path d="M6 3h8l5 5v13H6zM14 3v5h5"/>') + 'PDF</button><button data-act="xlsx">' + ic('<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 10h16M4 15h16M10 4v16"/>') + 'Excel</button><button data-act="syGo">' + ic('<path d="M7 18a4 4 0 01-.5-8 5.5 5.5 0 0110.6-1A4.5 4.5 0 0117 18z"/>') + 'Таблиця</button></div></div>';
+}
+var imgC = {};
+function pImg(pid) {
+  if (!pid) return Promise.resolve(null);
+  if (imgC[pid] !== undefined) return Promise.resolve(imgC[pid]);
+  return pUrl(pid).then(function (u) { return new Promise(function (res) { if (!u) return res(null); var im = new Image(); im.onload = function () { imgC[pid] = im; res(im); }; im.onerror = function () { res(null); }; im.src = u; }); });
+}
+function loadImgs() { var f = []; try { if (document.fonts) f = [document.fonts.load('700 40px Tektur'), document.fonts.load('500 20px Inter')]; } catch (e) {} return Promise.all(S.pilots.map(function (p) { return pImg(p.photo); }).concat(f.map(function (x) { return x.catch(function () {}); }))); }
+function paintReport(cv, W) { drawReport(cv, W); }
+function reportRows(c, d) {
+  var names = active(c.e).map(function (p) { return p.name; });
+  d.rows.forEach(function (r) { if (names.indexOf(r.n) < 0) names.push(r.n); });
+  return names.map(function (n) {
+    var p = null; S.pilots.forEach(function (x) { if (x.name === n) p = x; });
+    var r = null; d.rows.forEach(function (x) { if (x.n === n) r = x; });
+    var car = p ? carOf(p, c.e) : null;
+    return { n: n, p: p, car: car ? car.name : '', per: r ? r.per : d.sess.map(function () { return 0; }), t: r ? r.t : 0 };
+  });
+}
+function drawReport(cv, W) {
+  var c = calc(), d = repData(c), e = c.e, rows = reportRows(c, d).slice(0, 8), n = rows.length, H = Math.max(1180, 980 + 170 * n), k = W / 1080;
+  cv.width = W; cv.height = Math.round(H * k); var x = cv.getContext('2d'); x.setTransform(k, 0, 0, k, 0, 0);
+  var F = '"Tektur","Inter",sans-serif', M = '"Tektur",ui-monospace,monospace', Sn = '"Inter",system-ui,Roboto,Arial,sans-serif';
+  var g = x.createLinearGradient(0, 0, 1080, H); g.addColorStop(0, '#1d1d23'); g.addColorStop(1, '#0b0b0d'); x.fillStyle = g; x.fillRect(0, 0, 1080, H);
+  x.fillStyle = '#f50a0b'; x.fillRect(0, 0, 1080, 14);
+  function T(t, px, py, font, col, al) { x.font = font; x.fillStyle = col; x.textAlign = al || 'left'; x.fillText(t, px, py); }
+  function box(bx, by, w, h) { x.fillStyle = 'rgba(255,255,255,.07)'; x.beginPath(); if (x.roundRect) x.roundRect(bx, by, w, h, 22); else x.rect(bx, by, w, h); x.fill(); }
+  T('RACING ART', 60, 88, '800 30px ' + F, '#a0a0a8');
+  var nm = String(dispName(e)).toUpperCase(), fs = 88; x.font = '800 ' + fs + 'px ' + F; while (x.measureText(nm).width > 960 && fs > 40) { fs -= 4; x.font = '800 ' + fs + 'px ' + F; }
+  T(nm, 60, 178, '800 ' + fs + 'px ' + F, '#f3f3f3');
+  var sub = [isTrain(e) && (e.name || '').toLowerCase().indexOf('тренуван') < 0 ? 'Тренування' : '', evSub(e)].filter(Boolean).join(' · ');
+  T(sub, 60, 226, '600 30px ' + Sn, '#a0a0a8');
+  [[fmt(c.replaced), 'ЗАМІН ГУМИ, ШТ'], [kfmt(c.spent), 'ВИТРАТИ, ₴'], [dfmt(c.timeMs), 'НА ТРЕКУ']].forEach(function (t, i) { var bx = 60 + i * 328; box(bx, 262, 308, 150); T(t[0], bx + 24, 346, '700 62px ' + M, '#f3f3f3'); T(t[1], bx + 24, 390, '700 24px ' + F, '#a0a0a8'); });
+  var multi = d.sess.length > 1, y = 480; T(multi ? 'ПІЛОТИ · ЗАМІНИ ГУМИ ПО СЕСІЯХ' : 'ПІЛОТИ · ЗАМІНИ ГУМИ', 60, y, '800 34px ' + F, '#f50a0b');
+  var mx = 1; rows.forEach(function (r) { mx = Math.max(mx, r.t); });
+  rows.forEach(function (r, i) {
+    var cy = y + 120 + i * 170, cx = 60 + 64, R = 64, im = r.p && r.p.photo ? imgC[r.p.photo] : null;
+    x.save(); x.beginPath(); x.arc(cx, cy, R, 0, 6.2832); x.closePath(); x.clip();
+    if (im) { var sc = Math.max(2 * R / im.width, 2 * R / im.height), w = im.width * sc, h = im.height * sc; x.drawImage(im, cx - w / 2, cy - h / 2, w, h); }
+    else { x.fillStyle = hue(r.n); x.fillRect(cx - R, cy - R, 2 * R, 2 * R); T(String(r.n).charAt(0).toUpperCase(), cx, cy + 24, '800 72px ' + F, '#fff', 'center'); }
+    x.restore(); x.lineWidth = 5; x.strokeStyle = '#f50a0b'; x.beginPath(); x.arc(cx, cy, R, 0, 6.2832); x.stroke();
+    T(r.n, 212, cy - 14, '800 60px ' + F, '#f3f3f3'); T(r.car || 'авто не обране', 212, cy + 24, '500 32px ' + Sn, '#8e8e98');
+    var bx = 212, BW = 640; r.per.forEach(function (v, j) { if (!v) return; var w = v / mx * BW; x.fillStyle = SCOL[j % 6]; x.fillRect(bx, cy + 44, Math.max(6, w - 3), 22); bx += w; });
+    if (!r.t) { x.fillStyle = 'rgba(255,255,255,.08)'; x.fillRect(212, cy + 52, BW, 6); }
+    T(fmt(r.t), 1020, cy + 14, '700 64px ' + M, r.t ? '#f3f3f3' : '#6f6f78', 'right');
+  });
+  if (!n) T('Учасників не обрано', 60, y + 66, '500 30px ' + Sn, '#a0a0a8');
+  y = y + 70 + Math.max(1, n) * 170;
+  if (multi) { var lx = 60; d.sess.forEach(function (s2, i) { x.fillStyle = SCOL[i % 6]; x.fillRect(lx, y - 24, 22, 22); T(s2, lx + 32, y - 4, '500 26px ' + Sn, '#a0a0a8'); lx += 60 + x.measureText(s2).width; }); y += 30; }
+  y += 40; T('ГУМА І ПАЛИВО', 60, y, '800 34px ' + F, '#f50a0b');
+  var total = (+e.tiresReady || 0) + c.mounted;
+  [[fmt(c.ready) + (total > 0 ? ' / ' + fmt(total) : ''), 'ГУМА ЗАЛИШОК, ШТ'], [fmt(c.fuelUsed) + (c.fuelTotal > 0 ? ' / ' + fmt(c.fuelTotal) : '') + ' л', 'ПАЛИВО ВИКОРИСТАНО, Л']].forEach(function (t, i) { var bx = 60 + i * 498; box(bx, y + 28, 462, 150); T(t[0], bx + 28, y + 112, '700 62px ' + M, '#f3f3f3'); T(t[1], bx + 28, y + 156, '700 24px ' + F, '#a0a0a8'); });
+  T(dm(dayStr(Date.now())) + '.' + dayStr(Date.now()).slice(0, 4) + '  ·  Racing Art', 60, H - 34, '500 24px ' + Sn, '#6f6f78');
+}
+function makePdf(jpg, w, h) {
+  var enc = new TextEncoder(), parts = [], off = 0, offs = [], i;
+  function add(u) { parts.push(u); off += u.length; }
+  function st(s) { add(enc.encode(s)); }
+  function obj(n, b) { offs[n] = off; st(n + ' 0 obj\n' + b + '\nendobj\n'); }
+  st('%PDF-1.4\n');
+  obj(1, '<</Type/Catalog/Pages 2 0 R>>'); obj(2, '<</Type/Pages/Kids[3 0 R]/Count 1>>');
+  var iw = 535, ih = iw * h / w, iy = 842 - 30 - ih;
+  obj(3, '<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Resources<</XObject<</Im0 4 0 R>>>>/Contents 5 0 R>>');
+  offs[4] = off; st('4 0 obj\n<</Type/XObject/Subtype/Image/Width ' + w + '/Height ' + h + '/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length ' + jpg.length + '>>\nstream\n'); add(jpg); st('\nendstream\nendobj\n');
+  var cs = 'q ' + iw + ' 0 0 ' + ih.toFixed(2) + ' 30 ' + iy.toFixed(2) + ' cm /Im0 Do Q';
+  obj(5, '<</Length ' + cs.length + '>>\nstream\n' + cs + '\nendstream');
+  var xr = off; st('xref\n0 6\n0000000000 65535 f \n');
+  for (i = 1; i <= 5; i++) st(('0000000000' + offs[i]).slice(-10) + ' 00000 n \n');
+  st('trailer\n<</Size 6/Root 1 0 R>>\nstartxref\n' + xr + '\n%%EOF');
+  var out = new Uint8Array(off), p = 0; parts.forEach(function (u) { out.set(u, p); p += u.length; });
+  return out;
+}
+/* ---------- шторка запису ---------- */
+function pilotNames() { var n = active().map(function (p) { return p.name; }); L().forEach(function (x) { if (x.pilot && n.indexOf(x.pilot) < 0 && !S.pilots.some(function (p) { return p.name === x.pilot; })) n.push(x.pilot); }); return n; }
+function snapF() { var a = $('xa'), b = $('xn'), t = $('tn'); if (a) ui.f.amt = a.value; if (b) ui.f.note = b.value; if (t) ui.f.tnote = t.value; }
+function stepper(unit, step) { return '<div class="stp"><button data-act="fQty" data-v="-' + step + '" aria-label="Менше">−</button><div class="n"><span>' + fmt(ui.f.qty) + '</span><small>' + unit + '</small></div><button data-act="fQty" data-v="' + step + '" aria-label="Більше">+</button></div>'; }
+function chipsQ(vals) { return '<div class="chips">' + vals.map(function (v) { return '<button data-act="fSet" data-v="' + v + '"' + (ui.f.qty === v ? ' class="on"' : '') + '>' + v + '</button>'; }).join('') + '</div>'; }
+function shHead(t) { return '<div class="shh"><h4>' + t + '</h4><button class="back" data-act="shMenu">← Назад</button></div>'; }
+function shRender() {
+  var k = ui.sh, f = ui.f, c = calc(), h = '<div class="grab"></div>', sh = $('sheet');
+  if (!k) return;
+  if (k === 'menu') {
+    var ic = function (d) { return '<svg viewBox="0 0 24 24">' + d + '</svg>'; };
+    h += '<div class="kl">Що записати</div><div class="tiles">' +
+      '<button class="tile" data-act="shGo" data-v="tire">' + ic(ICON.tire) + 'Гума<small>заміна · шиномонтаж</small></button>' +
+      '<button class="tile" data-act="shGo" data-v="fuel">' + ic(ICON.fuel) + 'Паливо<small>' + (c.cm ? 'каністри' : 'бочка · каністри') + '</small></button>' +
+      '<button class="tile" data-act="shGo" data-v="cash">' + ic(ICON.cash) + 'Витрата<small>готівка · безнал</small></button>' +
+      '<button class="tile" data-act="shGo" data-v="time">' + ic('<circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6"/>') + 'Час<small>секундомір сесії</small></button>' +
+      '<button class="tile wide" data-act="spOpen">' + ic(ICON.spo) + 'Спотер<small>відео проїздів на весь екран</small></button></div>' +
+      '';
+  } else if (k === 'tire') {
+    h += shHead('Гума') + '<div class="segn"><button data-act="fMode" data-v="rep"' + (f.mode === 'rep' ? ' class="on"' : '') + '>Заміна</button><button data-act="fMode" data-v="mnt"' + (f.mode === 'mnt' ? ' class="on"' : '') + '>Шиномонтаж</button></div>';
+    if (f.mode === 'rep') {
+      var pn = pilotNames();
+      h += (pn.length ? '<div class="pk">' + pn.map(function (n) { var p = null; S.pilots.forEach(function (x) { if (x.name === n) p = x; }); return '<button data-act="fPilot" data-v="' + esc(n) + '"' + (f.pilot === n ? ' class="on"' : '') + '>' + pav(p || n) + esc(n) + '</button>'; }).join('') + '</div>' : '<div class="empty">Обери учасників у налаштуваннях або додай пілотів у «Команда».</div>') +
+        (sessionsFor().length > 1 ? '<div class="segn">' + sessionsFor().map(function (s) { return '<button data-act="fSes" data-v="' + esc(s) + '"' + (f.ses === s ? ' class="on"' : '') + '>' + esc(s) + '</button>'; }).join('') + '</div>' : '') + stepper('шт', 1) + chipsQ([1, 2, 4, 8]) +
+        '<button class="go" data-act="doRep">Записати заміну</button>';
+    } else h += stepper('шт', 1) + chipsQ([2, 4, 8, 16]) + '<button class="go" data-act="doMnt">Додати в готову</button>';
+    h += '<div class="hint">Готова зараз: ' + fmt(c.ready) + ' шт</div>';
+  } else if (k === 'fuel') {
+    if (c.cm) {
+      h += shHead('Паливо · каністри');
+      h += c.cans.length ? '<div class="pk">' + c.cans.map(function (l, i) { return '<button data-act="fCan" data-v="' + (i + 1) + '"' + (f.can === i + 1 ? ' class="on"' : '') + '><span class="am" style="font-size:15px;color:var(--txt)">№' + (i + 1) + '</span>' + fmt(l) + ' л</button>'; }).join('') + '</div>' : '<div class="empty">Каністр ще немає. Додай першу.</div>';
+      h += stepper('л', 5) + chipsQ([5, 10, 15, S.cap]) + '<div class="f2"><button class="go" data-act="doCanUse">Використано</button><button class="go s" data-act="doCanFill">Долили</button></div><button class="go s" data-act="doCanNew">Нова каністра · ' + fmt(S.cap) + ' л</button>';
+    } else {
+      h += shHead('Паливо') + '<div class="segn"><button data-act="fMode" data-v="fb"' + (f.mode === 'fb' ? ' class="on"' : '') + '>У бочку</button><button data-act="fMode" data-v="fc"' + (f.mode === 'fc' ? ' class="on"' : '') + '>В каністру</button></div>' + stepper('л', 10) +
+        (f.mode === 'fb' ? chipsQ([50, 100, 200]) + '<button class="go" data-act="doBarrel">Додати в бочку</button>' : chipsQ([10, S.cap, 30, 50]) + '<button class="go" data-act="doCanister">Записати каністру</button>') + '<div class="hint">У бочці: ' + fmt(c.left) + ' л</div>';
+    }
+  } else if (k === 'cash') {
+    var cats = S.cats.slice(); Object.keys(c.byCat).forEach(function (z) { if (cats.indexOf(z) < 0) cats.push(z); });
+    h += shHead('Витрата') + '<div class="chips">' + cats.map(function (z) { return '<button class="ch' + (f.cat === z ? ' on' : '') + '" data-act="fCat" data-v="' + esc(z) + '">' + esc(z) + '</button>'; }).join('') + '</div>' +
+      '<label>Сума, ₴<input id="xa" type="number" inputmode="decimal" placeholder="0" value="' + esc(f.amt || '') + '" style="font:700 30px var(--mono)"></label>' +
+      '<div class="segn"><button data-act="fPay" data-v="cash"' + (f.pay === 'cash' ? ' class="on"' : '') + '>Готівка</button><button data-act="fPay" data-v="card"' + (f.pay === 'card' ? ' class="on"' : '') + '>Безнал</button></div>' +
+      '<label>Коментар<input id="xn" type="text" placeholder="за що" value="' + esc(f.note || '') + '"></label><button class="go" data-act="doExp">Додати витрату</button>';
+  } else if (k === 'time') {
+    var t = S.timer;
+    h += shHead('Час сесії') + '<div class="timer' + (t.run ? ' live' : '') + '" id="tmd">' + dfmt(elapsed()) + '</div><div class="hint" style="text-align:center">' + (t.run ? 'іде запис часу' : elapsed() ? 'на паузі' : 'натисни «Старт», коли почалось тренування') + '</div>' +
+      '<label>Нотатка до запису<input id="tn" placeholder="напр. ранкова сесія" value="' + esc(f.tnote || '') + '"></label>' +
+      '<div class="f2"><button class="go" data-act="tmGo">' + (t.run ? 'Пауза' : elapsed() ? 'Продовжити' : 'Старт') + '</button><button class="go s" data-act="tmReset">Скинути</button></div><button class="go s" data-act="tmSave">Зберегти час у журнал</button>' +
+      '<div class="hint">Збережено в журнал: ' + dfmt(c.timeSaved) + ' · записів: ' + c.tms.length + '</div>';
+  }
+  sh.innerHTML = h; hydrate();
+}
+function shOpen(k) {
+  snapF(); var f = ui.f, names = pilotNames();
+  if (ui.sh !== k) {
+    if (k === 'tire') { f.mode = 'rep'; f.qty = 2; }
+    if (k === 'fuel') { f.mode = 'fc'; f.qty = 10; f.can = 1; }
+    if (k === 'cash') { f.amt = ''; f.note = ''; }
+    if (k === 'time') f.tnote = '';
+  }
+  if (!f.pilot || names.indexOf(f.pilot) < 0) f.pilot = names[0] || '';
+  if (!f.ses || sessionsFor().indexOf(f.ses) < 0) f.ses = sessionsFor()[0];
+  if (!f.cat) f.cat = S.cats[0]; if (!f.pay) f.pay = 'cash';
+  ui.sh = k; shRender(); $('toast').classList.remove('show'); tUndo = null;
+  $('sheet').classList.add('on'); $('shade').classList.add('on'); $('fab').classList.add('open');
+}
+function shClose() { ui.sh = null; var s = $('sheet'); if (s) { s.classList.remove('on'); $('shade').classList.remove('on'); $('fab').classList.remove('open'); } }
+function refresh() { render(); if (ui.sh) { snapF(); shRender(); } }
+function qtyChips(id, vals, def) {
+  return '<div class="chips">' + vals.map(function (v) { return '<button data-act="qv" data-t="' + id + '" data-v="' + v + '"' + (v === def ? ' class="on"' : '') + '>' + v + '</button>'; }).join('') + '</div>';
+}
+function opts(arr, sel, getV, getL) { return arr.map(function (x) { var v = getV(x); return '<option value="' + esc(v) + '"' + (v === sel ? ' selected' : '') + '>' + esc(getL(x)) + '</option>'; }).join(''); }
+function seg(act, cur, items) { return '<div class="seg">' + items.map(function (i) { return '<button data-act="' + act + '" data-v="' + i[0] + '"' + (cur === i[0] ? ' class="on"' : '') + '>' + i[1] + '</button>'; }).join('') + '</div>'; }
+function carCard(c) {
+  var sp = c.spec || {}, line = [sp.engine, sp.power ? sp.power + ' к.с.' : ''].filter(Boolean).join(' · ');
+  return '<button class="car" data-act="viewCar" data-id="' + c.id + '">' + thumb(c) + '<span class="ci"><b>' + esc(c.name) + (c.plate ? ' <em>' + esc(c.plate) + '</em>' : '') + '</b>' +
+    '<span class="tm"><span class="tag">' + esc(c.season || '—') + '</span><span class="tag">' + purposeRu(c.purpose) + '</span></span>' +
+    '<span class="tm">' + (line ? esc(line) : 'характеристики не вказані') + '</span></span><span class="chev">›</span></button>';
+}
+function carView(c) {
+  var o = pilotById(c.pilotId), sp = c.spec || {}, rows = SPEC.filter(function (f) { return sp[f[0]]; }).map(function (f) { return '<div class="sr"><span>' + f[1] + '</span><b>' + esc(sp[f[0]]) + (f[0] === 'power' && /^\d+$/.test(String(sp[f[0]]).trim()) ? ' к.с.' : '') + '</b></div>'; }).join('');
+  var ph = c.photos.length ? '<div class="strip">' + c.photos.map(function (pid) { return '<button class="th" data-act="viewPhoto" data-pid="' + pid + '" data-id="' + c.id + '" aria-label="Фото">' + CAR_SVG + '</button>'; }).join('') + '</div>' : '';
+  return '<button class="back" data-act="cancel">← ' + (o ? esc(o.name) : 'Команда') + '</button>' +
+    '<div class="cd rel"><button class="pen" data-act="editCar" data-id="' + c.id + '" aria-label="Редагувати авто">' + PEN + '</button>' +
+    '<div class="cvn">' + esc(c.name) + (c.plate ? '<em>' + esc(c.plate) + '</em>' : '') + '</div><div class="tm"><span class="tag">' + esc(c.season || '—') + '</span><span class="tag">' + purposeRu(c.purpose) + '</span></div>' +
+    (c.desc ? '<div class="cdesc">' + esc(c.desc) + '</div>' : '') + ph + '</div>' +
+    '<div class="cd"><div class="kl">Специфікація</div>' + (rows || '<div class="empty">Характеристики ще не заповнені. Натисни олівець угорі.</div>') +
+    ((c.parts || []).length ? '<div class="kl" style="margin-top:6px">Тюнінг і запчастини</div><div class="chips pt2">' + c.parts.map(function (x) { return '<span>' + esc(x) + '</span>'; }).join('') + '</div>' : '') +
+    (c.notes ? '<div class="kl" style="margin-top:6px">Нотатки</div><div class="cdesc">' + esc(c.notes) + '</div>' : '') + '</div>';
+}
+function avatar(p, cls) { return '<div class="av ' + (cls || '') + '"' + (p && p.photo ? ' data-pid="' + p.photo + '"' : '') + ' id="' + (cls === 'lg' ? 'pav' : '') + '">' + USER_SVG + '</div>'; }
+function stripHtml(photos, carId) {
+  return photos.map(function (pid) { return '<button class="th" data-act="viewPhoto" data-pid="' + pid + '" data-id="' + carId + '" aria-label="Фото">' + CAR_SVG + '</button>'; }).join('') +
+    '<button class="add" data-act="addPhoto" aria-label="Додати фото">+</button>';
+}
+var IG_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.3" cy="6.7" r="1" fill="currentColor" stroke="none"/></svg>', ADDCAR_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 15v-3l2-5h9l3 5h1a2 2 0 012 2v1"/><circle cx="7" cy="16" r="2"/><circle cx="15.5" cy="16" r="2"/><path d="M19 3v6M16 6h6"/></svg>';
+function udlMe(p) { var r = ((S.udlCache || {})[udlUrl()] || { rows: [] }), me = null; r.rows.forEach(function (x) { if (p.udl && x.slug === p.udl) me = x; }); return me; }
+function igUrl(v) { v = String(v || '').trim(); if (!v) return ''; if (/^https?:/i.test(v)) return v; return 'https://instagram.com/' + v.replace(/^@/, '').replace(/^instagram\.com\//i, ''); }
+function wcard(p, i, big) {
+  var e = ev(), car = carOf(p, e), on = isIn(p, e), c = calc(), a = sum(c.rep.filter(function (x) { return x.pilot === p.name; }), function (x) { return x.qty; }), me = udlMe(p);
+  var tag = big ? 'div' : 'button';
+  return '<' + tag + ' class="wc' + (big ? ' big' : '') + (on ? '' : ' off') + '" style="--i:' + i + (big || ui.wFrom === p.id ? ';view-transition-name:wcard' : '') + '"' + (big ? '' : ' data-act="pOpen" data-id="' + p.id + '"') + '>' +
+    '<span class="wph"' + (p.photo ? ' data-pid="' + p.photo + '"' : '') + '></span>' +
+    '<span class="wtop"><span class="wnm">' + esc(p.name) + '</span>' + (p.num ? '<span class="wnum">#' + esc(p.num) + '</span>' : '') + (!big && me ? '<span class="wrk">P' + me.place + '</span>' : '') + '</span>' +
+    '<span class="wsub">' + esc(car ? car.name : 'авто не обране') + (on ? '' : ' · не їде') + '</span>' +
+    (big ? '<span class="wact"><button class="wbtn rk" data-act="udl" data-id="' + p.id + '">' + (me ? 'P' + me.place + ' · ' + fmt(me.sum) : 'Рейтинг') + '</button>' +
+      (p.ig ? '<button class="wbtn ic" data-act="ig" data-id="' + p.id + '" aria-label="Instagram">' + IG_SVG + '</button>' : '') +
+      '<button class="wbtn ic" data-act="hist" data-id="' + p.id + '" aria-label="Історія виступів">' + HIST_SVG + '</button>' +
+      '<button class="wbtn ic" data-act="newCar" data-id="' + p.id + '" aria-label="Додати авто">' + ADDCAR_SVG + '</button>' +
+      '<button class="wbtn ic" data-act="editPilot" data-id="' + p.id + '" aria-label="Редагувати пілота">' + PEN + '</button></span>' : '') +
+    '' +
+    '<img class="wlg" src="logo.jpg" alt="">' + '</' + tag + '>';
+}
+function walOrder() { var e = ev(); return S.pilots.filter(function (p) { return isIn(p, e); }).concat(S.pilots.filter(function (p) { return !isIn(p, e); })); }
+function vWallet(c) {
+  var n = S.pilots.length;
+  return '<div class="rw"><span class="kl">Команда · ' + n + '</span><button class="ch" data-act="newPilot">+ Пілот</button></div><div class="wal' + (ui.wRet ? ' ret' : '') + '" style="--n:' + n + '">' +
+    walOrder().map(function (p, i) { return wcard(p, i, false); }).join('') + '</div>';
+}
+function vPil() {
+  var c = calc(), all = S.log.filter(function (x) { return x.t === 'tire_replace'; });
+  var ed = ui.edit;
+  if (ed && ed.k === 'pilot') {
+    var p = ed.id ? pilotById(ed.id) : { name: '', num: '', notes: '', photo: ed.pend || '' };
+    return '<div class="cd sec"><h4>' + (ed.id ? 'Пілот' : 'Новий пілот') + '</h4>' +
+      '<div class="avr">' + avatar(p, 'lg') + '<div class="avt"><button class="btn s" data-act="addPPhoto">Фото профілю</button><div class="tm">Фото пілота для профілю</div></div></div>' +
+      '<input type="file" id="ppf" accept="image/*" hidden>' +
+      '<div class="f2"><label>Імʼя<input id="pn" value="' + esc(p.name) + '"></label><label>Номер<input id="pu" value="' + esc(p.num) + '"></label></div>' +
+      '<label>Профіль Instagram<input id="pg" inputmode="url" placeholder="https://instagram.com/… або @нік" value="' + esc(p.ig || '') + '"></label>' +
+      '<label>Профіль на udl.com.ua<input id="pl" inputmode="url" placeholder="https://udl.com.ua/drivers/…" value="' + esc(p.udl ? 'https://udl.com.ua/drivers/' + p.udl : '') + '"></label>' +
+      '<label>Нотатки<textarea id="po" rows="2">' + esc(p.notes) + '</textarea></label><button class="btn" data-act="savePilot">Зберегти</button>' +
+      (ed.id ? '<button class="btn d" data-act="delPilot" data-id="' + ed.id + '">Видалити пілота</button>' : '') + '<button class="btn s" data-act="cancel">Скасувати</button></div>';
+  }
+  if (ed && ed.k === 'car') {
+    var q = ed.id ? carById(ed.id) : { name: '', plate: '', desc: '', spec: {}, parts: [], notes: '', season: String(new Date().getFullYear()), purpose: isTrain() ? 'train' : 'comp', photos: ed.pend || [] };
+    var owner = pilotById(ed.id ? q.pilotId : ed.pilotId), sp = q.spec || {};
+    var strip = '<div class="cd"><div class="rw"><span class="kl">Фото авто</span><span class="tm" id="pcnt">' + q.photos.length + '</span></div><div class="strip" id="pstrip">' + stripHtml(q.photos, ed.id || '') + '</div></div>';
+    return '<div class="cd sec"><h4>' + (ed.id ? 'Авто' : 'Нове авто') + (owner ? ' · ' + esc(owner.name) : '') + '</h4><label>Марка й модель<input id="cn" value="' + esc(q.name) + '"></label>' +
+      '<div class="f2"><label>Сезон<input id="cy" value="' + esc(q.season) + '" inputmode="numeric"></label><label>Призначення<select id="cu2"><option value="comp"' + (q.purpose === 'comp' ? ' selected' : '') + '>Змагання</option><option value="train"' + (q.purpose === 'train' ? ' selected' : '') + '>Тренування</option></select></label></div>' +
+      '<label>Номер<input id="cp" value="' + esc(q.plate) + '"></label>' +
+      '<label>Опис<textarea id="cd2" rows="3" placeholder="Коротко про авто: стан, історія, особливості">' + esc(q.desc) + '</textarea></label></div>' + strip +
+      '<div class="cd sec"><div class="kl kh">Специфікація</div>' +
+      SPEC.map(function (f) { return '<label>' + f[1] + '<input id="sp_' + f[0] + '" value="' + esc(sp[f[0]] || '') + '"' + (f[2] ? ' placeholder="' + esc(f[2]) + '"' : '') + '></label>'; }).join('') +
+      '<label>Тюнінг і запчастини (через кому)<input id="cr" value="' + esc((q.parts || []).join(', ')) + '"></label><label>Нотатки<textarea id="co" rows="2">' + esc(q.notes) + '</textarea></label></div>' +
+      '<button class="btn" data-act="saveCar">Зберегти</button>' + (ed.id ? '<button class="btn d" data-act="delCar" data-id="' + ed.id + '">Видалити авто</button>' : '') + '<button class="btn s" data-act="cancel">Скасувати</button>' +
+      '<input type="file" id="pf" accept="image/*" hidden>';
+  }
+  if (ed && ed.k === 'carView') { var cvv = carById(ed.id); if (cvv) return carView(cvv); ui.edit = null; }
+  if (!S.pilots.length) return '<h4>Пілоти</h4><button class="btn s" data-act="newPilot">+ Пілот</button><div class="empty">Пілотів ще немає.</div>';
+  if (!ui.pOpen) return vWallet(c);
+  var sel = pilotById(ui.pSel) || S.pilots[0]; ui.pSel = sel.id;
+  var chips = '<div class="pchips">' + S.pilots.map(function (p) { return '<button class="ch' + (p.id === sel.id ? ' on' : '') + '" data-act="selPilot" data-id="' + p.id + '">' + esc(p.name) + '</button>'; }).join('') + '<button class="ch" data-act="newPilot">+ Пілот</button></div>';
+  var a = sum(c.rep.filter(function (x) { return x.pilot === sel.name; }), function (x) { return x.qty; }), b = sum(all.filter(function (x) { return x.pilot === sel.name; }), function (x) { return x.qty; });
+  var cs = carsOf(sel);
+  var orphans = S.cars.filter(function (x) { return !pilotById(x.pilotId); });
+  return '<button class="back wb" data-act="pClose">← Команда</button><div id="pcard" class="pcard">' + wcard(sel, 0, true) +
+    '<div class="cd"><div class="kl">Авто · ' + cs.length + '</div>' + (sel.notes ? '<div class="tm">' + esc(sel.notes) + '</div>' : '') +
+    (cs.length ? cs.map(carCard).join('') : '<div class="empty">Авто ще немає. Додайте кнопкою з машинкою на картці.</div>') + '</div>' +
+    '<div class="dots">' + S.pilots.map(function (p) { return '<i' + (p.id === sel.id ? ' class="on"' : '') + '></i>'; }).join('') + '</div></div>' +
+    (orphans.length ? '<div class="cd"><div class="kl">Авто без пілота</div>' + orphans.map(carCard).join('') + '</div>' : '');
+}
+
+/* ---------- chat ---------- */
+function findPilot(t) {
+  t = t.toLowerCase(); var best = null;
+  S.pilots.forEach(function (p) { var n = p.name.toLowerCase(), st = n.slice(0, Math.max(3, n.length - 1)); if (t.indexOf(st) >= 0 && (!best || n.length > best.name.length)) best = p; });
+  return best;
+}
+function sesOf(t) { if (/топ\s*32|top\s*32|топ/i.test(t)) return 'TOP32'; if (/квал/i.test(t)) return 'Квала'; if (/трен/i.test(t)) return 'Треня'; return ''; }
+function nums(t) { return (t.match(/\d+[.,]?\d*/g) || []).map(num); }
+var ALIAS = { 'бенз': 'Паливо', 'пальн': 'Паливо', 'заправ': 'Паливо', 'шиномонтаж': 'Шиномонтаж', 'їжа': 'Їжа', 'їж': 'Їжа', 'обід': 'Їжа', 'кава': 'Їжа', 'вода': 'Вода+Напої', 'напо': 'Вода+Напої', 'готель': 'Готель', 'ночів': 'Готель', 'запчаст': 'Запчастини', 'епіцентр': 'Епіцентр' };
+function catOf(first) {
+  var f = first.toLowerCase(), k, i;
+  for (k in ALIAS) if (f.indexOf(k) === 0) return ALIAS[k];
+  for (i = 0; i < S.cats.length; i++) if (S.cats[i].toLowerCase().slice(0, 4) === f.slice(0, 4)) return S.cats[i];
+  return '';
+}
+function report() {
+  var c = calc(), lines = [], top = null, m = {};
+  c.rep.forEach(function (x) { m[x.pilot] = (m[x.pilot] || 0) + (+x.qty || 0); });
+  Object.keys(m).forEach(function (k) { if (!top || m[k] > m[top]) top = k; });
+  lines.push('<div class="ok">' + fmt(c.replaced) + ' шт замінено' + (top ? ' · найбільше ' + esc(top) + ', ' + fmt(m[top]) + ' шт' : '') + '</div>');
+  lines.push('<div class="ok">' + fmtH(c.spent) + (c.budget ? ' · ' + Math.round(c.spent / c.budget * 100) + '% бюджету' : '') + '</div>');
+  lines.push('<div class="nt">готова гума: ' + fmt(c.ready) + ' шт · ' + (c.cm ? 'у каністрах' : 'у бочці') + ': ' + fmt(c.fuelNow) + ' л</div>');
+  return lines;
+}
+function tbl(name) { return '<div class="nt" style="color:var(--blu)">→ Таблиця · ' + name + '</div>'; }
+function okl(a, b) { return '<div class="ok"><i>✓</i>' + a + (b ? ' <em>· ' + b + '</em>' : '') + '</div>'; }
+function chatDo(text) {
+  var t = text.trim(), lo = t.toLowerCase(), n = nums(t), p, e = ev(), c, i;
+  if (/^(звіт|підсумок|статус)/.test(lo)) return report();
+  if (/^авто\s/.test(lo)) {
+    p = findPilot(lo.slice(4).split(':')[0]);
+    if (!p) return ['<div class="ok">Не знайшов пілота. Приклад: авто Антона: BMW E36 тренування 2026</div>'];
+    var body = t.indexOf(':') >= 0 ? t.slice(t.indexOf(':') + 1) : t.replace(/^авто\s+\S+\s*/i, '');
+    var yr = (body.match(/\b20\d\d\b/) || [''])[0];
+    var pur = /тренув/i.test(body) ? 'train' : 'comp';
+    var name = body.replace(/шини?\s*\d{3}\s*\/\s*\d{2}\s*R\s*\d{2}/i, '').replace(yr, '').replace(/тренування|змагання/ig, '').replace(/[,;]+/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!name) return ['<div class="ok">Вкажи марку й модель авто.</div>'];
+    var car = { id: uid('c'), pilotId: p.id, name: name, plate: '', desc: '', spec: {}, parts: [], notes: '', season: yr || String(new Date().getFullYear()), purpose: pur, photos: [] };
+    S.cars.push(car); save(); enqCar(car); enqPilot(p);
+    return [okl('Авто додано', esc(p.name) + ' · ' + esc(name)), tbl('Авто')];
+  }
+  if (/^пілот\s/.test(lo)) {
+    var nm = t.replace(/^пілот\s+/i, '').split(/[,;]| номер| №| #/i)[0].trim();
+    if (!nm) return ['<div class="ok">Вкажи імʼя пілота.</div>'];
+    p = null; S.pilots.forEach(function (x) { if (x.name.toLowerCase() === nm.toLowerCase()) p = x; });
+    if (!p) { p = { id: uid('p'), name: nm, num: '', carId: '', notes: '' }; S.pilots.push(p); addToEvent(p); }
+    var mn = t.match(/(?:номер|№|#)\s*(\d+)/i); if (mn) p.num = mn[1];
+    save(); enqPilot(p); return [okl('Профіль', esc(p.name) + (p.num ? ' · #' + esc(p.num) : '')), tbl('Пілоти')];
+  }
+  if (/замін/.test(lo)) {
+    p = findPilot(lo); if (!p) return ['<div class="ok">Не знайшов пілота.</div>'];
+    if (!(n[0] > 0)) return ['<div class="ok">Вкажи кількість. Приклад: Антон замінив 2 на квалу</div>'];
+    var ses = isTrain() ? 'Треня' : (sesOf(lo) || S.sessions[0]);
+    addLog({ t: 'tire_replace', pilot: p.name, ses: ses, qty: n[0] }, true); c = calc();
+    return [okl(esc(p.name) + ' · ' + esc(ses), fmt(n[0]) + ' шт'), '<div class="nt">готова гума: ' + fmt(c.ready) + ' шт</div>', tbl('Гума')];
+  }
+  if (/^(змонтува|монтаж)/.test(lo)) {
+    if (!(n[0] > 0)) return ['<div class="ok">Вкажи кількість.</div>'];
+    addLog({ t: 'tire_mount', qty: n[0], note: 'шиномонтаж' }, true); c = calc();
+    return [okl('Шиномонтаж', '+' + fmt(n[0]) + ' шт'), '<div class="nt">готова гума: ' + fmt(c.ready) + ' шт</div>', tbl('Гума')];
+  }
+  if (/бочк/.test(lo)) {
+    if (!(n[0] > 0)) return ['<div class="ok">Вкажи літри.</div>'];
+    addLog({ t: 'fuel_barrel', l: n[0] }, true); c = calc();
+    return [okl('У бочку', '+' + fmt(n[0]) + ' л'), '<div class="nt">у бочці: ' + fmt(c.left) + ' л</div>', tbl('Паливо')];
+  }
+  if (/каністр/.test(lo)) {
+    c = calc();
+    if (c.cm) {
+      if (/нов|додал.*каністр|каністр\w*\s+\d+\s*л/.test(lo) && !/\d+\s+(залил|використ|взяли|долил|додал)/.test(lo)) {
+        var l0 = n[0] > 0 ? n[0] : S.cap; addLog({ t: 'can_new', l: l0 }, true);
+        return [okl('Нова каністра', '+' + fmt(l0) + ' л'), tbl('Паливо')];
+      }
+      var cn = n[0], lt = n[1];
+      if (!(cn > 0) || !(lt > 0)) return ['<div class="ok">Приклад: каністра 3 залили 10л</div>'];
+      if (c.cans[cn - 1] == null) return ['<div class="ok">Каністри №' + cn + ' немає.</div>'];
+      var fill = /долил|додал/.test(lo);
+      addLog({ t: fill ? 'can_fill' : 'can_use', n: cn, l: lt }, true); c = calc();
+      return [okl('Каністра ' + cn, (fill ? '+' : '−') + fmt(lt) + ' л'), '<div class="nt">у каністрах: ' + fmt(c.canTotal) + ' л</div>', tbl('Паливо')];
+    }
+    if (!(n[0] > 0)) return ['<div class="ok">Вкажи літри.</div>'];
+    addLog({ t: 'fuel_canister', l: n[0], qty: 1 }, true); c = calc();
+    return [okl('Каністра з бочки', fmt(n[0]) + ' л'), '<div class="nt">у бочці: ' + fmt(c.left) + ' л</div>', tbl('Паливо')];
+  }
+  var first = lo.split(/\s+/)[0], cat = catOf(first);
+  var amt = n.length ? n[0] : 0;
+  if (cat && amt > 0) {
+    var pay = /безнал|карт/.test(lo) ? 'card' : /гот|кеш|нал/.test(lo) ? 'cash' : ui.pay;
+    var note = t.replace(/^\S+\s*/, '').replace(/\d+[.,]?\d*/, '').replace(/безнал[а-яіїєґ]*|карт[а-яіїєґ]*|готівк[а-яіїєґ]*|гот(?![а-яіїєґ])|кеш/ig, '').replace(/\s+/g, ' ').trim();
+    addLog({ t: 'expense', cat: cat, amt: amt, pay: pay, note: note }, true); c = calc();
+    return [okl(esc(cat), fmtH(amt) + ' (' + (pay === 'cash' ? 'гот' : 'безнал') + ')'), c.budget ? '<div class="nt">залишок бюджету: ' + fmtH(c.budget - c.spent) + '</div>' : '', tbl('Витрати')];
+  }
+  return ['<div class="ok">Не зрозумів. Приклади: «Антон замінив 2 на квалу», «їжа 850 готівка», «каністра 3 залили 10л», «авто Антона: BMW E36 тренування 2026», «звіт по етапу»</div>'];
+}
+/* ---------- settings ---------- */
+var tmIv = null;
+function pad2(n) { return ('0' + n).slice(-2); }
+function dfmt(ms) { var s = Math.floor((+ms || 0) / 1000), h = Math.floor(s / 3600); return h + ':' + pad2(Math.floor(s % 3600 / 60)) + ':' + pad2(s % 60); }
+function elapsed() { var t = S.timer; return t.acc + (t.run ? Date.now() - t.start : 0); }
+function tTick() { var cv = $('rcv'); if (cv && S.timer.run) paintReport(cv, 540); var d = $('tmd'), h = $('hclk'); if (d) d.textContent = dfmt(elapsed()); if (h && elapsed()) h.firstChild.nodeValue = dfmt(elapsed()); if (!d && !h && !S.timer.run) { clearInterval(tmIv); tmIv = null; } }
+function tmLoop() { clearInterval(tmIv); tmIv = null; if (S.timer.run) tmIv = setInterval(tTick, 500); }
+function syncBody() {
+  var sy = S.sync, st = !sy.url ? 'не підключено' : sy.err ? 'помилка: ' + esc(sy.err) : sy.queue.length ? 'у черзі ' + sy.queue.length : 'синхронізовано' + (sy.last ? ' · ' + hhmm(sy.last) : '');
+  return '<div class="rw"><span class="kl">Google Таблиця</span><span class="am ' + (sy.err ? 'r' : sy.queue.length ? '' : 'g') + '">' + st + '</span></div>' +
+    '<label>Адреса скрипта (Web app URL)<input id="sy" type="url" value="' + esc(sy.url) + '" placeholder="https://script.google.com/macros/s/…/exec"></label>' +
+    '<label>Ключ (необовʼязково)<input id="st" type="text" value="' + esc(sy.token) + '"></label>' +
+    '<div class="f2"><button class="btn s' + (sy.auto ? ' on' : '') + '" data-act="syAuto">Авто: ' + (sy.auto ? 'увімк' : 'вимк') + '</button><button class="btn s" data-act="sySave">Зберегти</button></div>' +
+    '<div class="f2"><button class="btn" data-act="syNow">Синхронізувати</button><button class="btn s" data-act="syAll">Все заново</button></div>' +
+    '<div class="tm">Записи йдуть у чергу й самі відправляються, коли є інтернет. «Все заново» ставить у чергу всі події, пілотів, авто й записи.</div>';
+}
+function sc(title, inner, right) { return '<div class="cd sec"><div class="rw"><span class="kl kh">' + title + '</span>' + (right || '') + '</div>' + inner + '</div>'; }
+var PEN = '<svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/></svg>';
+var BIN = '<svg viewBox="0 0 24 24"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13M10 11v6M14 11v6"/></svg>';
+function partBlock(e, tr) {
+  var ps = S.pilots, rows = ps.length ? ps.map(function (p) {
+    var on = isIn(p, e), cs = carsOf(p), cur = carOf(p, e);
+    var sel = !on ? '' : cs.length ? '<select data-car-of="' + p.id + '" aria-label="Авто ' + esc(p.name) + '">' + cs.map(function (c) { return '<option value="' + c.id + '"' + (cur && cur.id === c.id ? ' selected' : '') + '>' + esc(c.name) + ' · ' + purposeRu(c.purpose) + '</option>'; }).join('') + '</select>' : '<span class="tm">Авто ще не додано. <button class="lk" data-act="goPilot" data-id="' + p.id + '">Додати авто →</button></span>';
+    return '<div class="prt' + (on ? ' on' : '') + '"><button class="pt" data-act="partTog" data-id="' + p.id + '" aria-pressed="' + (on ? 'true' : 'false') + '">' + pav(p) + '<b>' + esc(p.name) + '</b><i class="ck"></i></button>' + sel + '</div>';
+  }).join('') : '<div class="empty">Спочатку додай пілотів у вкладці «Команда».</div>';
+  return '<div class="tm">' + (tr ? 'Хто їде на тренування' : 'Хто їде на змагання') + ': ' + active(e).length + ' з ' + ps.length + '</div>' + rows + (ps.length ? '<div class="f2"><button class="btn s" data-act="partAll">Усі їдуть</button><button class="btn s" data-act="partNone">Нікого</button></div>' : '');
+}
+var SETSEC = ['st', 'ev', 'pt', 'tc', 'fu', 'cu', 'sp', 'tg', 'da', 'vw', 'up', 'ip'];
+var SI = {
+  st: ['#2a2a30', '<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>'],
+  ev: ['#2a2a30', '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>'],
+  pt: ['#2a2a30', '<circle cx="9" cy="8" r="3"/><path d="M3 20c0-3.5 2.7-6 6-6s6 2.5 6 6M16 5.5a3 3 0 010 5M18 14c2 .6 3 2.7 3 5"/>'],
+  tc: ['#2a2a30', '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5"/><path d="M12 3v5.5M12 15.5V21M3 12h5.5M15.5 12H21"/>'],
+  fu: ['#2a2a30', '<path d="M5 21V5a2 2 0 012-2h6a2 2 0 012 2v16M5 21h10M15 9h2a2 2 0 012 2v5a1.5 1.5 0 003 0V9l-3-3M7 8h6"/>'],
+  cu: ['#2a2a30', '<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M16 15h2"/>'],
+  da: ['#2a2a30', '<path d="M7 18a4 4 0 01-.5-8 5.5 5.5 0 0110.6-1A4.5 4.5 0 0117 18z"/>'],
+  tg: ['#2a2a30', '<path d="M21 4L3 11l6 2 2 7 3-4 5 4z"/><path d="M9 13l12-9"/>'],
+  sp: ['#2a2a30', '<rect x="3" y="6" width="13" height="12" rx="2.5"/><path d="M16 10.5l5-3v9l-5-3z"/>'],
+  up: ['#2a2a30', '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>'],
+  ip: ['#2a2a30', '<rect x="7" y="2" width="10" height="20" rx="2.5"/><path d="M11 18h2"/>'],
+  vw: ['#2a2a30', '<circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/>']
+};
+function vSet() {
+  var e = ev(), tr = isTrain(e), sy = S.sync, o = ui.setOpen, c = calc();
+  var sw = function (act, on) { return '<button class="sw' + (on ? ' on' : '') + '" data-act="' + act + '" aria-pressed="' + (on ? 'true' : 'false') + '"></button>'; };
+  var num2 = function (id, label, v) { return '<label>' + label + '<input id="' + id + '" data-as="1" type="number" inputmode="decimal" value="' + (v || v === 0 && id === 'tf' ? v : '') + '"></label>'; };
+  var B = {};
+  B.st = '<label>Поточний етап<select id="es">' + opts(S.events, S.cur, function (x) { return x.id; }, function (x) { return (x.mode === 'train' ? '🏁 ' : '') + x.name + (x.start ? ' · ' + dm(x.start) : ''); }) + '</select></label>' +
+    (ui.newOpen ? '<div class="sub"><div class="kl">Нова подія</div>' + seg('newMode', ui.newMode, [['comp', 'Змагання'], ['train', 'Тренування']]) +
+      (ui.newMode === 'train' ? '<label>Автодром<select id="nvn">' + S.venues.map(function (v) { return '<option>' + esc(v) + '</option>'; }).join('') + '</select></label>' :
+        '<label>Шаблон<select id="np">' + PRESETS.map(function (p, i) { return '<option value="' + i + '">' + p[0] + ' (' + p[1] + ')</option>'; }).join('') + '<option value="-1">Свій</option></select></label>') +
+      '<label>Назва (необовʼязково)<input id="nn" placeholder="' + (ui.newMode === 'train' ? 'Тренування' : 'Open Drift Kamianske 5') + '"></label><div class="f2"><label>Початок<input id="ns" type="date"></label><label>Кінець<input id="ne" type="date"></label></div>' +
+      '<div class="f2"><label>Бюджет, ₴<input id="nb" type="number" inputmode="decimal"></label><label>Готова гума, шт<input id="nr" type="number" inputmode="decimal"></label></div>' +
+      '<div class="f2"><button class="btn" data-act="newEv">Створити</button><button class="btn s" data-act="newToggle">Скасувати</button></div></div>' :
+      '<button class="btn s" data-act="newToggle">+ Нова подія</button>');
+  B.ev = seg('setMode', e.mode, [['comp', 'Змагання'], ['train', 'Тренування']]) +
+    (tr ? '<div class="kl">Автодром</div><div class="chips">' + S.venues.map(function (v) { return '<button class="ch' + (e.venue === v ? ' on' : '') + '" data-act="venue" data-v="' + esc(v) + '">' + esc(v) + '</button>'; }).join('') + '</div><div class="f2"><input id="nv" placeholder="Інший автодром або місто"><button class="btn s" data-act="addVenue">Додати</button></div>' : '') +
+    '<label>Назва<input id="en" data-as="1" value="' + esc(e.name) + '"></label>' +
+    '<label>Рейтинг UDL (посилання на таблицю)<input id="eu" data-as="1" inputmode="url" placeholder="https://udl.com.ua/national-rankings?…" value="' + esc(e.udl || '') + '"></label>' +
+    '<div class="f2"><label>Тип гуми<select id="et" data-as="1">' + opts(TIRES, e.tire, function (x) { return x; }, function (x) { return x; }) + '</select></label>' + num2('eb', 'Бюджет, ₴', e.budget) + '</div>' +
+    '<div class="f2"><label>Початок<input id="es1" data-as="1" type="date" value="' + esc(e.start) + '"></label><label>Кінець<input id="ee" data-as="1" type="date" value="' + esc(e.end) + '"></label></div>';
+  B.pt = partBlock(e, tr);
+  B.tc = '<div class="tm">Гума на цьому етапі: ' + fmt(c.ready) + ' з ' + fmt((+e.tiresReady || 0) + c.mounted) + ' готово</div>' +
+    num2('er', 'Готова на дисках на старті, шт', e.tiresReady) +
+    '<div class="kl" style="margin-top:6px">Склад команди</div><div class="f3">' + num2('tf', 'Фонд', S.tires.fund) + num2('tb', 'БУ', S.tires.bu) + num2('tw', 'Списано', S.tires.written) + '</div><div class="tm">Зберігається автоматично.</div>';
+  B.fu = seg('setFuel', e.fuelFmt, [['barrel', 'Бочка + каністри'], ['cans', 'Тільки каністри']]) +
+    '<div class="f2">' + num2('cap', 'Каністра, л', S.cap) + num2('c0', 'Каністри на старті, шт', e.cans0) + '</div>' +
+    (e.fuelFmt === 'cans' ? '' : num2('el', 'Бочка на старті, л', e.barrel));
+  B.cu = S.cats.map(function (z, i) {
+      return ui.catEdit === i ? '<div class="crow"><input id="ce" value="' + esc(z) + '" enterkeyhint="done"><button class="ib ok" data-act="catSave" data-i="' + i + '" aria-label="Зберегти">✓</button><button class="ib" data-act="catCancel" aria-label="Скасувати">×</button></div>' :
+        '<div class="crow"><span>' + esc(z) + '</span><button class="ib" data-act="catEdit" data-i="' + i + '" aria-label="Редагувати">' + PEN + '</button><button class="ib d" data-act="catDel" data-i="' + i + '" aria-label="Видалити">' + BIN + '</button></div>';
+    }).join('') + '<div class="f2"><input id="nc" placeholder="Нова категорія"><button class="btn s" data-act="addCat">Додати</button></div>';
+  B.da = syncBody() + '<div class="kl" style="margin-top:12px">Експорт і бекап</div><button class="btn" data-act="xlsx">Завантажити таблицю xlsx</button><button class="btn s" data-act="backup">Зберегти бекап</button>' +
+    '<label>Відновити з бекапу<input id="rf" type="file" accept=".json,application/json"></label><div class="tm">Усі дані лежать у телефоні, інтернет потрібен лише для таблиці. Фото в бекап не входять, вони копіюються на Диск через скрипт.</div>';
+  B.tg = '<div class="tm">Відео зі Спотера йдуть у гілку групи Telegram. Бот створюється в @BotFather і додається в групу адміном.</div>' +
+    '<label>Токен бота<input id="tgk" type="password" autocomplete="off" placeholder="123456789:AA…" value="' + esc(S.tg.token) + '"></label>' +
+    '<button class="btn s" data-act="tgSaveTok">Зберегти токен</button>' +
+    (S.tg.token ? '<div class="rw"><span>Гілка</span><b>' + esc(S.tg.chat ? (S.tg.title || S.tg.chat) + (S.tg.thread ? ' · гілка ' + S.tg.thread : '') : 'не прив’язана') + '</b></div>' +
+      '<button class="btn' + (S.tg.chat ? ' s' : '') + '" data-act="tgBind">' + (ui.tgBinding ? 'Чекаю /spotter у гілці…' : S.tg.chat ? 'Прив’язати іншу гілку' : 'Прив’язати гілку') + '</button>' +
+      '<div class="tm">Натисніть і протягом хвилини напишіть <b>/spotter</b> у потрібній гілці (Спотерка).</div>' : '') +
+    (S.tg.chat ? '<div class="rw tg2"><span>Надсилати автоматично<br><span class="tm">кожне нове відео одразу після зйомки</span></span>' + sw('togTgAuto', S.tg.auto) + '</div>' : '');
+  var nClip = S.clips.length, nPend = S.clips.filter(function (x) { return x.st !== 'dr' && x.has !== false; }).length;
+  B.sp = '<div class="rw"><span>Якість</span><b>' + QRES.filter(function (r) { return r[0] === qRes(); })[0][1] + ' · ' + qFps() + ' к/с</b></div><div class="tm">Змінюється в самому Спотері: тап по плашці якості вгорі.</div>' +
+    '<div class="rw tg2"><span>Зберігати в Галерею<br><span class="tm">папка Movies/Racing Art</span></span>' + sw('togSpGal', S.ui.spGal !== false) + '</div>' +
+    '<div class="rw tg2"><span>Запис за 3 с до натискання<br><span class="tm">камера весь час тримає в пам’яті кілька секунд</span></span>' + sw('togSpPre', S.ui.spPre !== false) + '</div><div class="tm">Відео: ' + nClip + ', очікують вивантаження: ' + nPend + '</div><div class="rw tg2"><span>Вантажити лише через Wi-Fi<br><span class="tm">щоб не витрачати мобільний трафік</span></span>' + sw('togSpWifi', S.ui.spWifi) + '</div><div class="rw tg2"><span>Звільняти пам’ять після Диска<br><span class="tm">відео лишається на Диску, з телефона видаляється</span></span>' + sw('togSpFree', S.ui.spFree) + '</div>' + '<button class="btn s" data-act="spLib">Відкрити відео</button>' + (nPend ? '<button class="btn s" data-act="spSyncNow">Вивантажити зараз</button>' : '');
+  var un = updNew();
+  B.up = '<div class="rw"><span>Встановлено</span><b>' + esc(window.APP_BUILD || window.APP_V || 'dev') + '</b></div>' +
+    '<div class="rw"><span>На сервері</span><b>' + (UPD.info ? esc(UPD.info.build || UPD.info.name) : UPD.err ? 'немає зв’язку' : 'перевіряю…') + '</b></div>' +
+    (un ? '<button class="btn" data-act="update">Оновити до ' + esc(UPD.info.build || UPD.info.name) + '</button>' : '<button class="btn s" data-act="updCheck">Перевірити оновлення</button>') +
+    '<div class="tm">Файл завантажиться в браузері. Відкрийте його і натисніть «Оновити»: дані лишаються на місці.</div>';
+  B.ip = isNative() ? '<div class="tm">Пілоти з iPhone відкривають Pit Wall у Safari і додають на початковий екран. Посилання-запрошення переносить команду, профілі UDL і доступ до рейтингу.</div>' +
+      '<div class="rw"><span>Адреса</span><b>' + esc(PWA_URL.replace('https://', '')) + '</b></div>' +
+      (sy.url ? '' : '<div class="tm warn">Підключіть таблицю (розділ «Дані»): через ваш скрипт iPhone отримує рейтинг і історію з udl.com.ua.</div>') +
+      '<div class="rw tg2"><span>Додати Telegram-бота<br><span class="tm">пілоти зможуть самі надсилати відео в «Спотерку»</span></span>' + sw('togJoinTg', !!S.ui.joinTg) + '</div>' +
+      '<button class="btn" data-act="joinCopy">Надіслати запрошення пілотам</button><button class="btn s" data-act="joinCopyTxt">Скопіювати посилання</button>' +
+      '<div class="tm">Посилання не відкриває доступ до вашої таблиці: пілоти тільки читають рейтинг. Токен бота додається лише з увімкненим перемикачем.</div>'
+    : '<div class="rw"><span>Режим</span><b>' + (isStandalone() ? 'додаток на екрані' : 'браузер') + '</b></div>' +
+      '<div class="rw"><span>Рейтинг UDL</span><b>' + (udlProxy() ? 'підключено' : 'немає проксі') + '</b></div>' +
+      (isStandalone() ? '' : '<div class="tm">Safari → кнопка «Поділитися» → «На початковий екран». Далі запускайте з іконки — на весь екран.</div>') +
+      '<label>Посилання-запрошення від команди<input id="jin" inputmode="url" placeholder="https://vlnsk.github.io/…#join=…"></label><button class="btn s" data-act="joinPaste">Застосувати</button>' +
+      '<div class="tm">Оновлення приходять самі: відкрийте додаток з інтернетом.</div>';
+  B.vw = '<div class="rw tg2"><span>Режим «День»<br><span class="tm">контрастний, для сонця на треку</span></span>' + sw('togDay', S.ui.day) + '</div><div class="rw tg2"><span>Великі кнопки<br><span class="tm">для рукавиць</span></span>' + sw('togBig', S.ui.big) + '</div>';
+  var T = {
+    st: ['Етап', dispName(e)],
+    ev: ['Параметри події', tr ? 'Тренування' + (e.venue ? ' · ' + e.venue : '') : 'Змагання'],
+    pt: ['Учасники', active(e).length + ' з ' + S.pilots.length],
+    tc: ['Гума', fmt(c.ready) + ' з ' + fmt((+e.tiresReady || 0) + c.mounted)],
+    fu: ['Паливо', e.fuelFmt === 'cans' ? 'Тільки каністри' : 'Бочка + каністри'],
+    cu: ['Витрати', S.cats.length + ' категорій'],
+    da: ['Дані', !sy.url ? 'таблиця не підключена' : sy.err ? 'помилка' : sy.queue.length ? 'у черзі ' + sy.queue.length : 'синхронізовано'],
+    tg: ['Telegram', S.tg.chat ? (S.tg.title || 'підключено') : S.tg.token ? 'гілку не прив’язано' : 'не налаштовано'],
+    sp: ['Спотер', nClip + ' відео' + (nPend ? ', ' + nPend + ' у черзі' : '')],
+    up: ['Оновлення', updNew() ? 'є нова версія' : (window.APP_V || 'dev')],
+    ip: ['iPhone', isNative() ? 'запрошення для пілотів' : (isStandalone() ? 'встановлено' : 'додайте на екран')],
+    vw: ['Вигляд', S.ui.day ? 'День' : 'Ніч']
+  };
+  var row = function (k) {
+    var on = o === k;
+    return '<div class="ac' + (on ? ' on' : '') + '"><button class="ah" data-act="setSec" data-v="' + k + '" aria-expanded="' + (on ? 'true' : 'false') + '"><span class="si" style="background:' + SI[k][0] + '"><svg viewBox="0 0 24 24">' + SI[k][1] + '</svg></span><span class="at">' + T[k][0] + '</span><small>' + esc(T[k][1]) + '</small><i class="chv"></i></button>' + (on ? '<div class="ab">' + B[k] + '</div>' : '') + '</div>';
+  };
+  return '<div class="acc">' + [['st', 'ev', 'pt'], ['tc', 'fu', 'cu'], ['sp', 'tg', 'da'], ['vw', 'up', 'ip']].map(function (g) { return '<div class="grp">' + g.filter(function (k) { return k !== 'up' || isNative(); }).map(row).join('') + '</div>'; }).join('') + '</div>';
+}
+
+/* ---------- render ---------- */
+function renderHdr() {
+  var e = ev(), tr = isTrain(e), t = $('hTire');
+  $('hEv').textContent = dispName(e);
+  t.textContent = tr ? 'Тренування' : 'Змагання'; t.className = 'chip ' + (tr ? 'tr' : 'cm');
+  $('hSub').textContent = evSub(e);
+  setSyncUI();
+}
+function render() {
+  if (ui.setScroll) { ui.setScroll = false; setTimeout(function () { var el = document.querySelector('#view [data-v="' + ui.setOpen + '"]'); if (el && el.scrollIntoView) el.scrollIntoView({ block: 'start', behavior: 'smooth' }); }, 420); }
+  renderHdr();
+  var v = { dash: vDash, log: vLog, rep: vRep, pil: vPil, set: vSet }[ui.tab]();
+  var m = $('view'), top = m.scrollTop; m.innerHTML = v; m.scrollTop = top;
+  $$('#tabs [data-tab]').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-tab') === ui.tab); });
+  $$('.gear').forEach(function (b) { b.classList.toggle('on', ui.tab === 'set'); });
+  hydrate(); tabInd();
+  m.classList.toggle('an', !!ui.anim); m.classList.toggle('fit', ui.tab === 'dash' && !ui.edit); var an = ui.anim; ui.anim = false;
+  if (ui.tab === 'rep') { var cv = $('rcv'); if (cv) { paintReport(cv, 540); loadImgs().then(function () { var c2 = $('rcv'); if (c2 && ui.tab === 'rep') paintReport(c2, 540); }); } }
+  if (ui.tab === 'pil') {
+    var pc = $('pcard'); if (pc && ui.slide) { pc.classList.add(ui.slide === 'l' ? 'sl-l' : 'sl-r'); }
+    ui.slide = '';
+    var on = document.querySelector('.pchips .on'); if (on) { var ch = on.parentNode; ch.scrollLeft = on.offsetLeft - (ch.clientWidth - on.offsetWidth) / 2; }
+  }
+}
+function vib(ms) { try { navigator.vibrate && navigator.vibrate(ms || 8); } catch (e) {} }
+window.pwIns = function () {
+  try {
+    var a = String(window.PWNative.ins()).split(','), r = document.documentElement.style;
+    r.setProperty('--sat', a[0] + 'px'); r.setProperty('--sab', a[1] + 'px'); r.setProperty('--sal', a[2] + 'px'); r.setProperty('--sar', a[3] + 'px');
+  } catch (e) {}
+};
+function tabInd() {
+  var t = $('tabs'), on = t && t.querySelector('[data-tab].on'), i = $('tbi');
+  if (!t || !i) return;
+  if (!on) { i.style.opacity = 0; return; }
+  i.style.opacity = 1; i.style.width = on.offsetWidth * 0.56 + 'px'; i.style.transform = 'translateX(' + (on.offsetLeft + on.offsetWidth * 0.22) + 'px)';
+}
+window.addEventListener('resize', tabInd);
+function countUp() {
+  var els = $$('[data-cnt]'), t0 = Date.now(), D = 900;
+  if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  function f(el, v) { var k = el.getAttribute('data-f'); el.textContent = k === 't' ? dfmt(v) : k === 'k' ? kfmt(v) : fmt(k === 'n' ? Math.round(v * 10) / 10 : v); }
+  function step() {
+    var p = Math.min(1, (Date.now() - t0) / D), z = 1 - Math.pow(1 - p, 3);
+    els.forEach(function (el) { if (el.isConnected) f(el, +el.getAttribute('data-cnt') * z); });
+    if (p < 1) requestAnimationFrame(step);
+  }
+  step();
+}
+function buildTabs() {
+  var T = [['dash', 'Box'], ['log', 'Журнал'], ['', ''], ['rep', 'Звіти'], ['pil', 'Команда']];
+  $('tabs').innerHTML = T.map(function (t) { return t[0] ? '<button data-tab="' + t[0] + '" aria-label="' + t[1] + '"><svg viewBox="0 0 24 24">' + ICON[t[0]] + '</svg>' + t[1] + '</button>' : '<span></span>'; }).join('') +
+    '<i class="tbi" id="tbi"></i><button class="fab" id="fab" data-act="fab" aria-label="Додати запис"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-linecap="round"/></svg></button>';
+}
+
+
+/* ---------- Спотер: відео проїздів ---------- */
+var CAM = { pre: [], out: null, marks: [], mk: null, start: 0, on: false, starting: false, rec: null, stream: null, video: null, canvas: null, ctx: null, raf: 0, chunks: [], t0: 0, facing: 'environment', z: 1, dz: 1, zcap: null, logo: null, tm: 0, recRot: 0, dw: 0, dh: 0, meta: null };
+var CLIP_CH = 3 * 1024 * 1024, upBusy = false, upT = null, REC_LONG = 1920, REC_BPS = 8000000, MOT = { rot: 0, seen: false };
+function mb(n) { return (n / 1048576).toFixed(n > 1e8 ? 0 : 1).replace('.', ','); }
+function spPilots() { return active(ev()); }
+function spSel() {
+  var ps = spPilots(), ids = (ui.spIds || []).filter(function (id) { return ps.some(function (p) { return p.id === id; }); });
+  if (!ui.spTan) ids = ids.slice(0, 1); else ids = ids.slice(0, 2);
+  if (!ids.length && ps.length) ids = [ps[0].id];
+  ui.spIds = ids;
+  var ss = sessionsFor(ev()); if (ss.indexOf(ui.spSes) < 0) ui.spSes = ss[0] || '';
+  return ids.map(pilotById).filter(Boolean);
+}
+function spCur() { return spSel()[0] || null; }
+function spLabel(P) { return P.map(function (p) { return p.name; }).join(' × '); }
+function spCars(P) { return P.map(function (p) { var c = carOf(p, ev()); return c ? c.name : ''; }).filter(Boolean).join(' × '); }
+/* орієнтація: додаток тримає портрет, а положення телефона читаємо з датчика */
+function onMotion(e) {
+  var g = e.accelerationIncludingGravity; if (!g || g.x == null) return;
+  MOT.seen = true; var x = g.x, y = g.y, r = MOT.rot;
+  if (Math.abs(x) > 6.5 && Math.abs(x) > Math.abs(y) + 2) r = x > 0 ? 90 : -90;
+  else if (y > 6.5 && y > Math.abs(x) + 2) r = 0;
+  if (r !== MOT.rot) spSetRot(r);
+}
+function spSetRot(r) { MOT.rot = r; var o = $('spm'); if (o) o.setAttribute('data-rot', String(r)); }
+window.spRotTest = spSetRot; window.PWCAM = function () { return CAM; };
+function wmDraw(x, W, H) {
+  var u = Math.min(W, H) / 1080, pad = 36 * u, P = CAM.meta ? CAM.meta.P : spSel(), lg = CAM.logo;
+  var F = '"Tektur","Inter",sans-serif', I = '"Inter",system-ui,sans-serif';
+  x.save(); x.textBaseline = 'alphabetic'; x.textAlign = 'left';
+  var d = 84 * u, lx = W - pad - d, ly = pad;
+  x.font = '700 ' + 30 * u + 'px ' + F; var tw = x.measureText('RACING ART').width;
+  x.fillStyle = 'rgba(0,0,0,.5)'; x.fillRect(lx - tw - 30 * u, ly + d * .22, tw + 30 * u + d / 2, d * .56);
+  x.fillStyle = '#fff'; x.fillText('RACING ART', lx - tw - 16 * u, ly + d * .6);
+  if (lg && lg.complete && lg.naturalWidth) { x.save(); x.beginPath(); x.arc(lx + d / 2, ly + d / 2, d / 2, 0, 6.2832); x.clip(); x.drawImage(lg, lx, ly, d, d); x.restore(); }
+  else { x.fillStyle = '#f50a0b'; x.beginPath(); x.arc(lx + d / 2, ly + d / 2, d / 2, 0, 6.2832); x.fill(); }
+  var l1 = spLabel(P).toUpperCase(), m = CAM.meta || {}, now = new Date(m.ts || Date.now());
+  var l2 = [m.ses || ui.spSes, m.car != null ? m.car : spCars(P), ('0' + now.getDate()).slice(-2) + '.' + ('0' + (now.getMonth() + 1)).slice(-2) + '.' + now.getFullYear() + ' ' + hhmm(now.getTime())].filter(Boolean).join('  ·  ');
+  x.font = '700 ' + 46 * u + 'px ' + F; var w1 = x.measureText(l1).width; x.font = '500 ' + 26 * u + 'px ' + I; var w2 = x.measureText(l2).width;
+  var bw = Math.max(w1, w2) + 48 * u, bh = 112 * u, by = H - pad - bh;
+  x.fillStyle = 'rgba(0,0,0,.55)'; x.fillRect(pad, by, bw, bh); x.fillStyle = '#f50a0b'; x.fillRect(pad, by, 8 * u, bh);
+  x.fillStyle = '#fff'; x.font = '700 ' + 46 * u + 'px ' + F; x.fillText(l1, pad + 28 * u, by + 54 * u);
+  x.fillStyle = 'rgba(255,255,255,.8)'; x.font = '500 ' + 26 * u + 'px ' + I; x.fillText(l2, pad + 28 * u, by + 92 * u);
+  if (CAM.mk && Date.now() - CAM.mk.at < 1600) {
+    var mt = CAM.mk.k.toUpperCase(); x.font = '800 ' + 64 * u + 'px ' + F; var mw = x.measureText(mt).width;
+    x.fillStyle = '#f50a0b'; x.fillRect((W - mw) / 2 - 30 * u, H * 0.14, mw + 60 * u, 96 * u); x.fillStyle = '#fff'; x.fillText(mt, (W - mw) / 2, H * 0.14 + 70 * u);
+  }
+  x.restore();
+}
+function camDraw() {
+  if (!CAM.on || !CAM.canvas) return;
+  var v = CAM.video, c = CAM.canvas, x = CAM.ctx, W = c.width, H = c.height;
+  if (v.readyState >= 2 && v.videoWidth) {
+    var z = CAM.dz, sw = v.videoWidth / z, sh = v.videoHeight / z;
+    x.save();
+    if (CAM.recRot === 90) { x.translate(0, H); x.rotate(-Math.PI / 2); }
+    else if (CAM.recRot === -90) { x.translate(W, 0); x.rotate(Math.PI / 2); }
+    x.drawImage(v, (v.videoWidth - sw) / 2, (v.videoHeight - sh) / 2, sw, sh, 0, 0, CAM.dw, CAM.dh);
+    x.restore(); wmDraw(x, W, H);
+  }
+  CAM.raf = requestAnimationFrame(camDraw);
+}
+function gum(c) { return navigator.mediaDevices.getUserMedia(c); }
+var QRES = [[720, '720p'], [1080, '1080p'], [2160, '4K']], QFPS = [30, 60];
+var QBPS = { 720: { 30: 5e6, 60: 7.5e6 }, 1080: { 30: 8e6, 60: 12e6 }, 2160: { 30: 30e6, 60: 45e6 } };
+function qRes() { var r = +S.ui.spRes || 1080; return QBPS[r] ? r : 1080; }
+function qFps() { return +S.ui.spFps === 60 ? 60 : 30; }
+function qApply() { REC_LONG = Math.round(qRes() * 16 / 9); REC_BPS = S.ui.spLite ? Math.min(QBPS[qRes()][qFps()], qRes() >= 1080 ? 5e6 : 3.5e6) : QBPS[qRes()][qFps()]; }
+function qLabel() {
+  var tr = CAM.stream && CAM.stream.getVideoTracks()[0], st = tr && tr.getSettings ? tr.getSettings() : {};
+  var h = st.width && st.height ? Math.min(st.width, st.height) : qRes(), f = st.frameRate ? Math.round(st.frameRate) : qFps();
+  return (h >= 2000 ? '4K' : h + 'p') + ' · ' + f;
+}
+function camStart() {
+  if (CAM.on || CAM.starting) return Promise.resolve();
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { toast('Камера недоступна'); return Promise.resolve(); }
+  CAM.starting = true; spRender();
+  if (!CAM.logo) { CAM.logo = new Image(); CAM.logo.src = 'logo.jpg'; }
+  try { document.fonts && document.fonts.load('700 40px Tektur'); } catch (e) {}
+  qApply(); var vc = { facingMode: { ideal: CAM.facing }, width: { ideal: REC_LONG }, height: { ideal: qRes() }, frameRate: { ideal: qFps() } };
+  var ac = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
+  var vz = Object.assign({ zoom: true }, vc);
+  return gum({ video: vz, audio: ac }).catch(function () { return gum({ video: vc, audio: ac }); }).catch(function () { return gum({ video: vc, audio: false }); }).then(function (st) {
+    CAM.starting = false; CAM.stream = st; CAM.on = true;
+    var v = CAM.video; v.srcObject = st; v.play().catch(function () {});
+    var tr = st.getVideoTracks()[0], cap = tr && tr.getCapabilities ? tr.getCapabilities() : {};
+    CAM.zcap = cap && cap.zoom && cap.zoom.max > 1 ? { min: cap.zoom.min || 1, max: cap.zoom.max } : null;
+    CAM.z = 1; CAM.dz = 1;
+    if (CAM.zcap) camZoom(1);
+    v.onplaying = function () { pvStart(); setTimeout(preTick, 400); };
+    spRender();
+  }).catch(function () { CAM.starting = false; toast('Немає доступу до камери'); spRender(); });
+}
+function zStops() {
+  var s = [];
+  if (CAM.zcap) { if (CAM.zcap.min <= 0.6) s.push(0.6); s.push(1); if (CAM.zcap.max >= 2) s.push(2); if (CAM.zcap.max >= 3) s.push(3); if (CAM.zcap.max >= 5) s.push(5); }
+  else s = [1, 2, 3];
+  return s;
+}
+function camZoom(z) {
+  var tr = CAM.stream && CAM.stream.getVideoTracks()[0], v = CAM.video;
+  if (CAM.zcap) { z = Math.max(CAM.zcap.min, Math.min(CAM.zcap.max, z)); CAM.dz = 1; try { tr.applyConstraints({ advanced: [{ zoom: z }] }).catch(function () {}); } catch (e) {} }
+  else { z = Math.max(1, Math.min(4, z)); CAM.dz = z; }
+  CAM.z = z;
+  var zs = document.querySelectorAll('#spui .zc'), best = 0, i; zStops().forEach(function (s, k) { if (Math.abs(s - z) < Math.abs(zStops()[best] - z)) best = k; });
+  for (i = 0; i < zs.length; i++) { zs[i].classList.toggle('on', i === best); if (i === best) zs[i].textContent = (Math.round(z * 10) / 10 + '').replace('.', ',') + '×'; else zs[i].textContent = (zStops()[i] + '').replace('0.', '.').replace('.', ','); }
+}
+var PV = { raf: 0 };
+function pvStart() { cancelAnimationFrame(PV.raf); var c = $('spcv'); if (c) c.classList.add('on'); pvDraw(); }
+function pvDraw() {
+  var c = $('spcv'), v = CAM.video; if (!c || !v || !CAM.on) return;
+  var d = Math.min(2, window.devicePixelRatio || 1), W = Math.round(c.clientWidth * d), H = Math.round(c.clientHeight * d);
+  if (W && H && (c.width !== W || c.height !== H)) { c.width = W; c.height = H; }
+  if (v.readyState >= 2 && v.videoWidth && W) {
+    var x = c.getContext('2d'), vw = v.videoWidth, vh = v.videoHeight, sc = Math.max(W / vw, H / vh) * (CAM.dz || 1), sw = W / sc, sh = H / sc;
+    x.save(); if (CAM.facing === 'user') { x.translate(W, 0); x.scale(-1, 1); }
+    x.drawImage(v, (vw - sw) / 2, (vh - sh) / 2, sw, sh, 0, 0, W, H); x.restore();
+  }
+  PV.raf = requestAnimationFrame(pvDraw);
+}
+function camOff() {
+  cancelAnimationFrame(PV.raf); var pc = $('spcv'); if (pc) pc.classList.remove('on');
+  preStop(); CAM.on = false; cancelAnimationFrame(CAM.raf); CAM.out = null;
+  if (CAM.stream) CAM.stream.getTracks().forEach(function (t) { t.stop(); }); CAM.stream = null;
+  if (CAM.video) CAM.video.srcObject = null;
+}
+function camStop(save) { if (CAM.rec && CAM.rec.state !== 'inactive') { CAM.saveOnStop = save !== false; CAM.rec.stop(); } else camOff(); }
+function preOn() { return S.ui.spPre !== false && !!window.MediaRecorder && qRes() < 2160; }
+function recMime() { var m = ''; ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'].forEach(function (x) { if (!m && MediaRecorder.isTypeSupported(x)) m = x; }); return m; }
+function canvasSetup() {
+  var v = CAM.video; if (!v || !v.videoWidth) return false;
+  var s = Math.min(1, REC_LONG / Math.max(v.videoWidth, v.videoHeight)), dw = Math.round(v.videoWidth * s / 2) * 2, dh = Math.round(v.videoHeight * s / 2) * 2;
+  CAM.recRot = MOT.rot; CAM.dw = dw; CAM.dh = dh;
+  if (!CAM.canvas) { CAM.canvas = document.createElement('canvas'); CAM.ctx = CAM.canvas.getContext('2d'); }
+  CAM.canvas.width = CAM.recRot ? dh : dw; CAM.canvas.height = CAM.recRot ? dw : dh;
+  CAM.out = CAM.canvas.captureStream(qFps()); if (CAM.stream) CAM.stream.getAudioTracks().forEach(function (t) { CAM.out.addTrack(t); });
+  cancelAnimationFrame(CAM.raf); camDraw(); return true;
+}
+function mkRec() {
+  var mime = recMime(), r;
+  try { r = new MediaRecorder(CAM.out, mime ? { mimeType: mime, videoBitsPerSecond: REC_BPS } : { videoBitsPerSecond: REC_BPS }); } catch (e) { return null; }
+  var o = { r: r, t: Date.now(), chunks: [], mime: r.mimeType || mime || 'video/webm' };
+  r.ondataavailable = function (e) { if (e.data && e.data.size) o.chunks.push(e.data); };
+  try { r.start(1000); } catch (e) { return null; }
+  return o;
+}
+function preStop() { CAM.pre.forEach(function (o) { try { o.r.ondataavailable = null; o.r.stop(); } catch (e) {} }); CAM.pre = []; }
+function preTick() {
+  if (!CAM.on || CAM.rec || !preOn()) return;
+  if (!CAM.canvas || !CAM.out || CAM.recRot !== MOT.rot) { preStop(); if (!canvasSetup()) return; }
+  var now = Date.now();
+  CAM.pre = CAM.pre.filter(function (o) { if (now - o.t > 6500) { try { o.r.ondataavailable = null; o.r.stop(); } catch (e) {} return false; } return true; });
+  var nw = CAM.pre[CAM.pre.length - 1];
+  if (!nw || now - nw.t >= 3000) { var o = mkRec(); if (o) CAM.pre.push(o); }
+}
+setInterval(preTick, 500);
+function recStart() {
+  if (!CAM.on || CAM.rec) return;
+  var P = spSel(); if (!P.length) return toast('Спочатку оберіть пілота');
+  if (!window.MediaRecorder) return toast('Запис не підтримується');
+  if (!CAM.video || !CAM.video.videoWidth) return toast('Камера ще запускається');
+  var now = Date.now(), claim = null;
+  if (preOn() && CAM.recRot === MOT.rot) CAM.pre.forEach(function (o) { if (!claim && now - o.t >= 2500) claim = o; });
+  if (claim) { CAM.pre.forEach(function (o) { if (o !== claim) { try { o.r.ondataavailable = null; o.r.stop(); } catch (e) {} } }); CAM.pre = []; }
+  else { preStop(); if (!canvasSetup()) return toast('Камера ще запускається'); claim = mkRec(); if (!claim) return toast('Запис не підтримується'); }
+  CAM.rec = claim.r; CAM.chunks = claim.chunks; CAM.mime = claim.mime; CAM.start = claim.t; CAM.t0 = now; CAM.marks = []; CAM.mk = null;
+  CAM.meta = { P: P, pilot: spLabel(P), ids: P.map(function (p) { return p.id; }), car: spCars(P), ses: ui.spSes, ev: ev().id, evName: ev().name, ts: claim.t, pre: now - claim.t, tan: P.length > 1 };
+  CAM.rec.onstop = clipSaved;
+  clearInterval(CAM.tm); CAM.tm = setInterval(recTick, 500); vib([30, 40, 30]); spRender();
+}
+function spMark(k) { if (!CAM.rec) return; var t = Date.now() - CAM.start; CAM.marks.push({ t: t, k: k }); CAM.mk = { k: k, at: Date.now() }; vib(15); spFlash(k); var el = $('mkn'); if (el) el.textContent = CAM.marks.length; }
+function recTick() { var el = $('rtm'); if (el) { var s = Math.floor((Date.now() - CAM.t0) / 1000); el.textContent = Math.floor(s / 60) + ':' + ('0' + (s % 60)).slice(-2); } }
+function clipSaved() {
+  clearInterval(CAM.tm); cancelAnimationFrame(CAM.raf); vib(60);
+  var dur = Date.now() - CAM.start, blob = new Blob(CAM.chunks, { type: CAM.mime }), meta = CAM.meta, keep = CAM.saveOnStop !== false, marks = CAM.marks.slice();
+  CAM.rec = null; CAM.chunks = []; CAM.saveOnStop = true; CAM.meta = null;
+  var th = document.createElement('canvas'), cw = CAM.canvas.width, ch = CAM.canvas.height; th.width = 320; th.height = Math.round(320 * ch / cw); th.getContext('2d').drawImage(CAM.canvas, 0, 0, th.width, th.height);
+  if (!spOn) camOff(); else setTimeout(preTick, 300);
+  if (!keep || blob.size < 1000) { spRender(); return; }
+  var id = uid('v');
+  th.toBlob(function (tb) { if (tb) pPut('clipth_' + id, tb); }, 'image/jpeg', 0.7);
+  pPut('clip_' + id, blob).then(function () {
+    S.clips.unshift({ id: id, ev: meta.ev, evName: meta.evName, pilot: meta.pilot, ids: meta.ids, car: meta.car, ses: meta.ses, ts: meta.ts, dur: dur, size: blob.size, mime: CAM.mime.split(';')[0], st: 'ph', up: 0, url: '', has: true, land: !!CAM.recRot, marks: marks, pre: meta.pre });
+    if (S.tg.auto && S.tg.chat) S.clips[0].tg = 'q';
+    save(); toast('Збережено · ' + meta.pilot); spRender(); clipSoon(1200); toGallery(S.clips[0]); tgSoon(1500);
+  }).catch(function (er) { try { console.error('clipSave', er && er.stack || er); } catch (x) {} toast('Не вистачило пам’яті телефона'); spRender(); });
+}
+function save_() { save(); }
+function fsafe(t) { return String(t || '').replace(/[^\wА-Яа-яІіЇїЄєҐґ-]+/g, '_').replace(/_+/g, '_').replace(/^_|_$/g, ''); }
+function toGallery(c) {
+  var P = window.Capacitor && Capacitor.Plugins && Capacitor.Plugins.Filesystem;
+  if (!c || S.ui.spGal === false || !isNative() || !P || !window.PWNative || !PWNative.gallery) return;
+  pGet('clip_' + c.id).then(function (blob) {
+    if (!blob) return;
+    var d = new Date(c.ts), ext = c.mime.indexOf('webm') >= 0 ? '.webm' : '.mp4', tmp = 'gal_' + c.id + ext, n = Math.ceil(blob.size / CLIP_CH), i = 0;
+    var name = 'RacingArt_' + fsafe(c.pilot) + '_' + fsafe(c.ses) + '_' + d.getFullYear() + ('0' + (d.getMonth() + 1)).slice(-2) + ('0' + d.getDate()).slice(-2) + '_' + ('0' + d.getHours()).slice(-2) + ('0' + d.getMinutes()).slice(-2) + ('0' + d.getSeconds()).slice(-2) + ext;
+    function next() {
+      if (i >= n) return P.getUri({ path: tmp, directory: 'CACHE' }).then(function (r) { PWNative.gallery(r.uri, name, c.mime || 'video/mp4', c.id); });
+      var part = blob.slice(i * CLIP_CH, (i + 1) * CLIP_CH);
+      return b64Blob(part).then(function (dd) { var op = i === 0 ? P.writeFile({ path: tmp, data: dd, directory: 'CACHE' }) : P.appendFile({ path: tmp, data: dd, directory: 'CACHE' }); i++; return op; }).then(next);
+    }
+    return next();
+  }).catch(function () { toast('Не вдалося зберегти в Галерею'); });
+}
+window.pwGallery = function (id, ok) { (S.clips || []).forEach(function (c) { if (c.id === id) c.gal = !!ok; }); save(); toast(ok ? 'Відео в Галереї · Movies/Racing Art' : 'Не вдалося зберегти в Галерею'); };
+function clipSoon(ms) { clearTimeout(upT); upT = setTimeout(clipSync, ms || 800); }
+function cellular() { var c = navigator.connection; return !!(c && c.type === 'cellular'); }
+function b64Blob(blob) { return new Promise(function (res, rej) { var r = new FileReader(); r.onload = function () { res(String(r.result).split(',')[1] || ''); }; r.onerror = function () { rej(r.error); }; r.readAsDataURL(blob); }); }
+function clipRow(c) { return [stamp({ ts: c.ts }), c.evName || '', c.pilot, c.car, c.ses, dfmt(c.dur), +(c.size / 1048576).toFixed(1), c.url || '', c.id]; }
+function clipProg(c) { var n = Math.max(1, Math.ceil(c.size / CLIP_CH)); return Math.min(100, Math.round((c.up || 0) / n * 100)); }
+function clipPaint(c) { var el = document.querySelector('[data-cst="' + c.id + '"]'); if (el) el.outerHTML = clipSt(c); }
+function clipSync(manual) {
+  var sy = S.sync; if (upBusy || !sy.url) { if (manual && !sy.url) toast('Вкажи адресу скрипта'); return; }
+  if (!manual && S.ui.spWifi !== false && cellular()) return;
+  if (typeof navigator.onLine === 'boolean' && !navigator.onLine) return;
+  var c = null; S.clips.forEach(function (x) { if (!c && x.st !== 'dr' && x.has !== false) c = x; });
+  if (!c) return;
+  upBusy = true; c.st = 'up'; c.err = ''; clipPaint(c);
+  pGet('clip_' + c.id).then(function (blob) {
+    if (!blob) { c.has = false; c.st = 'ph'; c.err = 'файл не знайдено'; throw new Error('no blob'); }
+    var n = Math.ceil(blob.size / CLIP_CH);
+    function next() {
+      var i = c.up || 0; if (i >= n) return Promise.resolve({ done: true });
+      var a = i * CLIP_CH, b = Math.min(blob.size, a + CLIP_CH);
+      return b64Blob(blob.slice(a, b)).then(function (data) {
+        var it = { op: 'clip', id: c.id, name: c.pilot + ' · ' + c.ses + ' · ' + stamp({ ts: c.ts }).replace(/[:\/]/g, '.') + (c.mime.indexOf('webm') >= 0 ? '.webm' : '.mp4'), mime: c.mime, idx: i, n: n, start: a, end: b, total: blob.size, data: data };
+        return fetch(sy.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ token: sy.token, items: [it] }) }).then(function (r) { return r.json(); });
+      }).then(function (r) {
+        if (r && r.restart) { c.up = 0; return next(); }
+        if (!r || !r.ok) throw new Error(r && (r.error || (r.errors && r.errors[0])) || 'помилка');
+        c.up = i + 1; save(); clipPaint(c);
+        if (r.done) { c.url = r.url || ''; return r; }
+        return next();
+      });
+    }
+    return next().then(function (r) {
+      c.st = 'dr'; c.up = n; c.err = ''; if (c.tg === 'big') { c.tg = 'q'; tgSoon(500); }
+      q({ op: 'upsert', sheet: 'Відео', id: c.id, row: clipRow(c) });
+      if (S.ui.spFree) { pDel('clip_' + c.id); c.has = false; }
+      save();
+    });
+  }).catch(function (e) {
+    if (c.st === 'up') c.st = 'ph'; c.err = String(e && e.message || e); save(); setTimeout(function () { clipSoon(0); }, 60000);
+  }).then(function () { upBusy = false; if (spOn) spRender(); var more = S.clips.some(function (x) { return x.st !== 'dr' && x.has !== false && !x.err; }); if (more) clipSoon(400); });
+}
+/* ---------- Telegram ---------- */
+var TG_MAX = 49 * 1024 * 1024, tgBusy = false, TG_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#f50a0b"/><path d="M5.6 11.6l10.9-4.3c.5-.2 1 .1.8.9l-1.9 8.8c-.1.6-.5.8-1 .5l-2.9-2.1-1.4 1.3c-.2.2-.3.3-.6.3l.2-2.9 5.3-4.8c.2-.2 0-.3-.3-.1l-6.5 4.1-2.8-.9c-.6-.2-.6-.6.2-.8z" fill="#fff"/></svg>';
+function tgApi(m) { return 'https://api.telegram.org/bot' + S.tg.token + '/' + m; }
+function wfetch(u, o) { return (window.CapacitorWebFetch || window.fetch).call(window, u, o); }
+function tgCap(c) {
+  var tan = String(c.pilot).indexOf(' × ') > 0, d = new Date(c.ts);
+  return [c.pilot + (tan ? ' · Парні' : ''), c.ses, (c.evName || '') + ' ' + ('0' + d.getDate()).slice(-2) + '.' + ('0' + (d.getMonth() + 1)).slice(-2), c.car].filter(Boolean).join(' · ') + '\n#RacingArt';
+}
+function tgQueue(c) { if (!c || c.tg === 'ok') return; c.tg = 'q'; c.tgErr = ''; save(); tgSoon(300); }
+var tgT = null; function tgSoon(ms) { clearTimeout(tgT); tgT = setTimeout(tgSync, ms || 500); }
+function tgPaint(c) { var el = document.querySelector('[data-tgs="' + c.id + '"]'); if (el) el.outerHTML = tgBtn(c); }
+function tgSync() {
+  if (tgBusy || !S.tg.token || !S.tg.chat) return;
+  if (typeof navigator.onLine === 'boolean' && !navigator.onLine) return;
+  var c = null; (S.clips || []).forEach(function (x) { if (!c && x.tg === 'q') c = x; }); if (!c) return;
+  tgBusy = true; c.tg = 'up'; tgPaint(c);
+  var base = { chat_id: S.tg.chat }; if (S.tg.thread) base.message_thread_id = S.tg.thread;
+  var p = (c.has === false ? Promise.resolve(null) : pGet('clip_' + c.id)).then(function (blob) {
+    if (blob && blob.size <= TG_MAX) {
+      var f = new FormData(); Object.keys(base).forEach(function (k) { f.append(k, base[k]); });
+      f.append('caption', tgCap(c)); f.append('supports_streaming', 'true');
+      f.append('video', blob, 'RacingArt_' + fsafe(c.pilot) + '_' + fsafe(c.ses) + (String(c.mime).indexOf('webm') >= 0 ? '.webm' : '.mp4'));
+      return wfetch(tgApi('sendVideo'), { method: 'POST', body: f });
+    }
+    if (c.url) return wfetch(tgApi('sendMessage'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ text: tgCap(c) + '\n🎥 ' + c.url }, base)) });
+    c.tg = 'big'; return null;
+  }).then(function (r) {
+    if (!r) return null; return r.json().then(function (j) { if (!j.ok) throw new Error(j.description || 'Telegram'); c.tg = 'ok'; c.tgMsg = j.result && j.result.message_id; toast('Відправлено в Telegram · ' + c.pilot); });
+  }).catch(function (e) { c.tg = 'err'; c.tgErr = String(e && e.message || e); toast('Telegram: ' + c.tgErr); });
+  p.then(function () { tgBusy = false; save(); tgPaint(c); if (spOn) spRender(); if ((S.clips || []).some(function (x) { return x.tg === 'q'; })) tgSoon(800); });
+}
+function tgBtn(c) {
+  var st = c.tg || '', t = st === 'ok' ? 'У Telegram' : st === 'up' ? 'Надсилаю…' : st === 'q' ? 'У черзі' : st === 'big' ? 'Чекає Диск' : st === 'err' ? 'Повторити' : 'В Telegram';
+  return '<button class="tgb ' + st + '" data-tgs="' + c.id + '" data-act="tgSend" data-id="' + c.id + '"' + (st === 'ok' || st === 'up' ? ' disabled' : '') + ' aria-label="' + t + '">' + TG_ICON + '<span>' + t + '</span></button>';
+}
+function tgBind() {
+  if (!S.tg.token) return toast('Спершу вставте токен бота');
+  ui.tgBinding = true; render(); var until = Date.now() + 60000, off = 0;
+  function poll() {
+    if (!ui.tgBinding) return;
+    wfetch(tgApi('getUpdates?timeout=0&offset=' + off)).then(function (r) { return r.json(); }).then(function (j) {
+      if (!j.ok) throw new Error(j.description || 'невірний токен');
+      var hit = null; (j.result || []).forEach(function (u) { off = Math.max(off, u.update_id + 1); var m = u.message || u.channel_post; if (m && /^\/spotter/i.test(m.text || '')) hit = m; });
+      if (hit) {
+        S.tg.chat = String(hit.chat.id); S.tg.thread = hit.message_thread_id ? String(hit.message_thread_id) : '';
+        var tn = hit.reply_to_message && hit.reply_to_message.forum_topic_created ? hit.reply_to_message.forum_topic_created.name : '';
+        S.tg.title = (hit.chat.title || 'чат') + (tn ? ' / ' + tn : ''); ui.tgBinding = false; save(); render();
+        wfetch(tgApi('getUpdates?offset=' + off));
+        var body = { chat_id: S.tg.chat, text: 'Pit Wall підключено. Відео зі Спотера будуть тут.' }; if (S.tg.thread) body.message_thread_id = S.tg.thread;
+        wfetch(tgApi('sendMessage'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        return toast('Гілку прив’язано: ' + S.tg.title);
+      }
+      if (Date.now() < until) setTimeout(poll, 2000); else { ui.tgBinding = false; render(); toast('Не побачив /spotter. Спробуйте ще раз'); }
+    }).catch(function (e) { ui.tgBinding = false; render(); toast('Telegram: ' + (e && e.message || e)); });
+  }
+  poll();
+}
+function clipSt(c) {
+  var t, k;
+  if (c.st === 'dr') { t = 'На Диску'; k = 'dr'; } else if (c.st === 'up') { t = 'Вивантаження ' + clipProg(c) + '%'; k = 'up'; } else if (c.err) { t = 'Помилка, повторю'; k = 'er'; } else { t = c.has === false ? 'Файл видалено' : 'Лише в телефоні'; k = 'ph'; }
+  return '<div class="cst ' + k + '" data-cst="' + c.id + '"><i></i>' + t + (c.st === 'up' ? '<div class="cpb"><b style="width:' + clipProg(c) + '%"></b></div>' : '') + '</div>';
+}
+var spOn = false, spPop = false;
+function nat(fn, a) { try { if (window.PWNative && PWNative[fn]) return a === undefined ? PWNative[fn]() : PWNative[fn](a); } catch (e) {} }
+function spOpen(list) {
+  if (spOn) return; spOn = true; ui.spList = !!list; ui.spPick = false; shClose();
+  var o = document.createElement('div'); o.id = 'spm'; o.className = 'spm'; o.setAttribute('data-rot', String(MOT.rot));
+  o.innerHTML = '<canvas id="spcv" class="spvid"></canvas><video id="spvid" class="spsrc" playsinline muted autoplay poster="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"></video><div id="spui"></div>';
+  document.body.appendChild(o); CAM.video = $('spvid'); spTouch(o);
+  nat('full', true); nat('spot', true); window.addEventListener('devicemotion', onMotion);
+  try { if (window.DeviceMotionEvent && typeof DeviceMotionEvent.requestPermission === 'function' && !S.ui.motOk) DeviceMotionEvent.requestPermission().then(function (r) { if (r === 'granted') { S.ui.motOk = 1; save(); } }).catch(function () {}); } catch (e) {}
+  try { history.pushState({ sp: 1 }, ''); spPop = true; } catch (e) {}
+  spRender(); if (!ui.spList) camStart();
+}
+function spExit() {
+  if (!spOn) return; if (CAM.rec) camStop(true); else camOff();
+  spOn = false; var o = $('spm'); if (o) o.remove(); CAM.video = null;
+  nat('spot', false); window.removeEventListener('devicemotion', onMotion);
+  if (spPop) { spPop = false; try { history.back(); } catch (e) {} }
+  render();
+}
+window.addEventListener('popstate', function () { if (!spOn) return; if (ui.spPick) { ui.spPick = false; spRender(); try { history.pushState({ sp: 1 }, ''); } catch (e) {} return; } spPop = false; spExit(); });
+window.spKey = function () { if (spOn && !ui.spList && !ui.spPick) A.spRec(); };
+function spFlash(t) { var f = $('spfl'); if (!f) return; f.textContent = t; f.classList.remove('on'); void f.offsetWidth; f.classList.add('on'); }
+function spTouch(o) {
+  var sx = 0, sy = 0, pd = 0, pz = 1, multi = false;
+  o.addEventListener('touchstart', function (e) {
+    if (ui.spList || ui.spPick) return;
+    if (e.touches.length === 2) { multi = true; pd = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY); pz = CAM.z; return; }
+    if (e.target.closest('button')) return; multi = false; sx = e.touches[0].clientX; sy = e.touches[0].clientY;
+  }, { passive: true });
+  o.addEventListener('touchmove', function (e) {
+    if (e.touches.length === 2 && pd) { var d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY); camZoom(pz * d / pd); }
+  }, { passive: true });
+  o.addEventListener('touchend', function (e) {
+    if (multi) { if (!e.touches.length) { multi = false; pd = 0; } return; }
+    if (ui.spList || ui.spPick || CAM.rec || ui.spTan || e.target.closest('button') || !sx) return;
+    var t = e.changedTouches[0], dx = t.clientX - sx, dy = t.clientY - sy; sx = 0;
+    var a = MOT.rot === 90 ? dy : MOT.rot === -90 ? -dy : dx, b = MOT.rot ? dx : dy;
+    if (Math.abs(a) < 60 || Math.abs(a) < Math.abs(b) * 1.4) return;
+    var ps = spPilots(); if (ps.length < 2) return;
+    var cur = spCur(), i = 0; ps.forEach(function (p, k) { if (cur && p.id === cur.id) i = k; });
+    i = (i + (a < 0 ? 1 : -1) + ps.length) % ps.length; ui.spIds = [ps[i].id]; vib(10); spRender(); spFlash(ps[i].name);
+  });
+}
+var ICS = {
+  x: '<path d="M6 6l12 12M18 6L6 18"/>',
+  flip: '<path d="M20 9V7a2 2 0 00-2-2h-3l-1.5-2h-3L9 5H6a2 2 0 00-2 2v2M4 15v2a2 2 0 002 2h12a2 2 0 002-2v-2"/><path d="M16 12l-4-3-4 3"/>',
+  chev: '<path d="M7 10l5 5 5-5"/>',
+  list: '<path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/>'
+};
+function svg(d) { return '<svg viewBox="0 0 24 24" aria-hidden="true">' + d + '</svg>'; }
+function spRender() {
+  var o = $('spui'); if (!o) return;
+  var e = ev(), P = spSel(), ss = sessionsFor(e), rec = !!CAM.rec, ps = spPilots();
+  var pend = S.clips.filter(function (x) { return x.st !== 'dr' && x.has !== false; }).length;
+  if (ui.spList) {
+    if (CAM.on) camOff();
+    var rows = S.clips.map(function (c) {
+      var armed = ui.spDel === c.id;
+      return '<div class="clrow"><button class="th" data-act="spPlay" data-id="' + c.id + '" data-pid="clipth_' + c.id + '" aria-label="Відтворити"><small>' + dfmt(c.dur).replace(/^0:/, '') + '</small></button><div class="ci"><b>' + esc(c.pilot) + '</b><span>' + esc(c.ses) + ' · ' + stamp({ ts: c.ts }) + ' · ' + mb(c.size) + ' МБ</span>' + clipSt(c) + '</div>' +
+        (S.tg.chat ? tgBtn(c) : '') + '<button class="ib d' + (armed ? ' arm' : '') + '" data-act="spDel" data-id="' + c.id + '" aria-label="Видалити">' + (armed ? 'Так?' : BIN) + '</button></div>';
+    }).join('');
+    o.innerHTML = '<div class="splh"><button class="spx" data-act="spExit" aria-label="Закрити">' + svg(ICS.x) + '</button><b>Відео · ' + S.clips.length + '</b><span></span></div>' +
+      '<div class="splist">' + (rows || '<div class="empty">Відео ще немає. Поверніться до камери й зніміть перший проїзд.</div>') +
+      (pend ? '<button class="btn s" data-act="spSyncNow">Вивантажити зараз (' + pend + ')</button>' : '') +
+      '<div class="tm">Відео лежить у телефоні й само вивантажується на Google Диск у папку «Racing Art · Відео»' + (S.ui.spWifi !== false ? ', коли є Wi-Fi' : '') + '.' + (S.sync.url ? '' : ' Спершу підключіть таблицю: Налаштування → Дані.') + '</div></div>' +
+      '<div class="spdk"><button class="btn" data-act="spList">Камера</button></div>';
+    hydrate(); return;
+  }
+  var lab = P.length ? spLabel(P) : 'Оберіть пілота', sub = [ui.spSes, spCars(P)].filter(Boolean).join(' · ');
+  var zs = zStops().map(function (z) { var on = Math.abs(z - CAM.z) < 0.05; return '<button class="zc rt' + (on ? ' on' : '') + '" data-act="spZ" data-v="' + z + '">' + (on ? (z + '').replace('.', ',') + '×' : (z + '').replace('0.', '.').replace('.', ',')) + '</button>'; }).join('');
+  var last = S.clips[0];
+  var h = '<div class="spt"><button class="spx rt" data-act="spExit" aria-label="Закрити Спотер"' + (rec ? ' disabled' : '') + '>' + svg(ICS.x) + '</button>' +
+    (rec ? '<div class="rec rt"><i></i><span id="rtm">0:00</span>' + (CAM.meta && CAM.meta.pre > 800 ? '<small>+' + Math.round(CAM.meta.pre / 1000) + ' с</small>' : '') + '</div>' : '<button class="spq rt" data-act="spQ">' + (CAM.on ? qLabel() : CAM.starting ? 'Камера…' : 'Камера вимкнена') + '</button>') +
+    '<span class="spsp"></span></div>' +
+    '<div class="spfl" id="spfl"></div>' +
+
+    '<button class="tgt' + (rec ? ' tgr' : '') + '" data-act="spPick"' + (rec ? ' disabled' : '') + '><span class="tgi">' + P.map(function (p) { return pav(p); }).join('') + '</span><span class="tgt2"><b>' + esc(lab) + '</b><small>' + esc(sub || 'сесія не обрана') + '</small></span>' + (rec ? '' : '<i class="tgc">' + svg(ICS.chev) + '</i>') + '</button>' +
+    '<div class="spbot"><div class="zrow">' + zs + '</div>' +
+    '<div class="srow"><button class="thb rt" data-act="spList" aria-label="Відео"' + (rec ? ' disabled' : '') + '>' + (last ? '<span class="thi" data-pid="clipth_' + last.id + '"></span>' : svg(ICS.list)) + '<em>' + S.clips.length + '</em>' + (pend ? '<i class="pd"></i>' : '') + '</button>' +
+    '<button class="rbtn' + (rec ? ' on' : '') + '" data-act="spRec" aria-label="' + (rec ? 'Зупинити запис' : 'Почати запис') + '"><i></i></button>' +
+    '<button class="zb rt" data-act="spFlip" aria-label="Інша камера"' + (rec ? ' disabled' : '') + '>' + svg(ICS.flip) + '</button></div></div>';
+  if (ui.spQ && !rec) {
+    h += '<div class="pkw" data-act="spQ"></div><div class="pk2' + (ui.spQA ? ' in' : '') + '" role="dialog" aria-label="Якість відео"><div class="grab"></div><div class="kl">Розширення</div>' +
+      '<div class="segn">' + QRES.map(function (r) { return '<button data-act="spRes" data-v="' + r[0] + '"' + (qRes() === r[0] ? ' class="on"' : '') + '>' + r[1] + '</button>'; }).join('') + '</div>' +
+      '<div class="kl">Кадрів за секунду</div><div class="segn">' + QFPS.map(function (f) { return '<button data-act="spFps" data-v="' + f + '"' + (qFps() === f ? ' class="on"' : '') + '>' + f + '</button>'; }).join('') + '</div>' +
+      '<div class="kl">Бітрейт</div><div class="segn"><button data-act="spLite" data-v="0"' + (!S.ui.spLite ? ' class="on"' : '') + '>Максимум</button><button data-act="spLite" data-v="1"' + (S.ui.spLite ? ' class="on"' : '') + '>Для Telegram</button></div>' +
+      '<div class="tm">≈ ' + (qApply(), Math.round(REC_BPS / 8 / 1048576 * 60)) + ' МБ за хвилину' + (S.ui.spLite ? ', до 50 МБ влазить ≈ ' + Math.round(50 * 1048576 * 8 / REC_BPS) + ' с' : '') + '. ' + (qRes() === 2160 ? '4K: без запису до натискання, телефон гріється сильніше. ' : '') + (qFps() === 60 ? '60 к/с — плавніший занос, якщо камера телефона дає 60 у цьому режимі; фактичне значення видно на плашці. ' : '') + '</div>' +
+      '<button class="btn" data-act="spQ">Готово</button></div>';
+  }
+  if (ui.spPick) {
+    var sel = ui.spIds || [];
+    h += '<div class="pkw" data-act="spPick"></div><div class="pk2' + (ui.spPickA ? ' in' : '') + '" role="dialog" aria-label="Кого знімаємо"><div class="grab"></div>' +
+      '<div class="segn"><button data-act="spTan" data-v="0"' + (!ui.spTan ? ' class="on"' : '') + '>Соло</button><button data-act="spTan" data-v="1"' + (ui.spTan ? ' class="on"' : '') + '>Парні</button></div>' +
+      (ui.spTan ? '<div class="tm">Перший — лід, другий — чейз.</div>' : '') +
+      '<div class="pkg">' + (ps.length ? ps.map(function (p) { var k = sel.indexOf(p.id), car = carOf(p, e); return '<button class="pkp' + (k >= 0 ? ' on' : '') + '" data-act="spPilot" data-id="' + p.id + '">' + pav(p, 'lgx') + '<b>' + esc(p.name) + '</b><small>' + esc(car ? car.name : '') + '</small>' + (ui.spTan && k >= 0 ? '<em>' + (k ? 'ЧЕЙЗ' : 'ЛІД') + '</em>' : '') + '</button>'; }).join('') : '<div class="empty">Учасників не обрано. Налаштування → Учасники.</div>') + '</div>' +
+      '<div class="segn">' + ss.map(function (x) { return '<button data-act="spSes" data-v="' + esc(x) + '"' + (x === ui.spSes ? ' class="on"' : '') + '>' + esc(x) + '</button>'; }).join('') + '</div>' +
+      '<button class="btn" data-act="spPick">Готово</button></div>';
+  }
+  o.innerHTML = h; hydrate();
+  var ti = o.querySelector('.thi'); if (ti) { var pid = ti.getAttribute('data-pid'); pUrl(pid).then(function (u) { if (u) ti.style.backgroundImage = 'url(' + u + ')'; }); }
+}
+function spoPlay(id) {
+  var c = null; S.clips.forEach(function (x) { if (x.id === id) c = x; }); if (!c) return;
+  var old = $('spov'); if (old) old.remove();
+  var o = document.createElement('div'); o.id = 'spov'; o.className = 'spov';
+  function paint(url) {
+    o.innerHTML = '<div class="spb">' + (url ? '<video src="' + url + '" controls playsinline autoplay></video>' : '<div class="empty">Файл у телефоні видалено' + (c.url ? '. Він на Диску.' : '') + '</div>') +
+      '<div class="spa"><div class="tm">' + esc(c.pilot) + ' · ' + esc(c.ses) + ' · ' + stamp({ ts: c.ts }) + (c.pre > 800 ? ' · +' + Math.round(c.pre / 1000) + ' с до старту' : '') + '</div>' +
+      ((c.marks || []).length ? '<div class="mkl">' + c.marks.map(function (m) { return '<button class="mk" data-seek="' + (m.t / 1000) + '">' + esc(m.k) + ' · ' + dfmt(m.t).replace(/^0:/, '') + '</button>'; }).join('') + '</div>' : '') +
+      clipLinks(c) +
+      (c.url ? '<button class="btn s" data-act="spDrive" data-id="' + c.id + '">Відкрити на Диску</button>' : '') +
+      (S.tg.chat ? tgBtn(c) : '') +
+      (!isNative() && url && navigator.canShare ? '<button class="btn s" data-act="spShare" data-id="' + c.id + '">Зберегти у Фото / Поділитися</button>' : '') +
+      (c.st === 'dr' && c.has !== false ? '<button class="btn s" data-act="spFree" data-id="' + c.id + '">Звільнити пам’ять телефона</button>' : '') +
+      '<button class="btn" data-act="spClose">Закрити</button></div></div>';
+  }
+  document.body.appendChild(o);
+  o.addEventListener('click', function (e) { var b = e.target.closest('[data-seek]'), v = o.querySelector('video'); if (b && v) { try { v.currentTime = +b.getAttribute('data-seek'); v.play(); } catch (x) {} } });
+  if (c.has === false) paint(''); else pGet('clip_' + c.id).then(function (b) { paint(b ? URL.createObjectURL(b) : ''); });
+}
+function clipTires(c) {
+  return (S.log || []).filter(function (l) { return l.t === 'tire_replace' && l.ev === c.ev && (!c.ses || l.ses === c.ses) && String(c.pilot).split(' × ').indexOf(l.pilot) >= 0 && Math.abs(l.ts - c.ts) < 20 * 60000; });
+}
+function clipLinks(c) { var t = clipTires(c); return t.length ? '<div class="tm">Заміни гуми поруч: ' + t.map(function (l) { return hhmm(l.ts) + ' ' + esc(l.pilot) + ' · ' + fmt(l.qty) + ' шт'; }).join(', ') + '</div>' : ''; }
+function clipFor(l) {
+  var r = null; if (l.t !== 'tire_replace') return null;
+  (S.clips || []).forEach(function (c) { if (!r && c.ev === l.ev && (!c.ses || c.ses === l.ses) && String(c.pilot).split(' × ').indexOf(l.pilot) >= 0 && Math.abs(l.ts - c.ts) < 20 * 60000) r = c; });
+  return r;
+}
+var DEF_UDL = 'https://udl.com.ua/national-rankings?championship=udc-winter-training-sessions-2026&class=semi-pro&organizer=ukrainian-drift-championship&scope=personal&year=2026';
+function udlUrl() { var e = ev(); return e.udl || S.udlLast || DEF_UDL; }
+function httpText(url) {
+  var H = window.Capacitor && Capacitor.Plugins && Capacitor.Plugins.CapacitorHttp;
+  if (H && isNative()) return H.request({ url: url, method: 'GET', responseType: 'text', headers: { Accept: 'text/html' } }).then(function (r) { if (r.status >= 400) throw new Error('HTTP ' + r.status); return typeof r.data === 'string' ? r.data : String(r.data); });
+  var px = udlProxy();
+  if (px && /^https:\/\/udl\.com\.ua\//.test(url)) return fetch(px + (px.indexOf('?') < 0 ? '?' : '&') + 'u=' + encodeURIComponent(url), { cache: 'no-store' }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); }).then(function (t) { if (/^\s*\{"ok":false/.test(t)) throw new Error(JSON.parse(t).error || 'проксі'); if (/^\s*\{"ok":true,"ping"/.test(t)) throw new Error('оновіть скрипт до v3.6'); return t; });
+  return fetch(url, { cache: 'no-store' }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); }, function (e) { if (!isNative() && /udl\.com\.ua/.test(url)) throw new Error('потрібен проксі (Налаштування → iPhone)'); throw e; });
+}
+function udlProxy() { return isNative() ? '' : (S.udlProxy || (S.sync && S.sync.url) || ''); }
+function cl(t) { return String(t || '').replace(/\s+/g, ' ').trim(); }
+function udlParse(html) {
+  var d = new DOMParser().parseFromString(html, 'text/html'), links = [].slice.call(d.querySelectorAll('a[href*="/drivers/"]')), rows = [], seen = {}, heads = [];
+  var tb = null; [].slice.call(d.querySelectorAll('table')).forEach(function (t) { if (!tb && t.querySelector('a[href*="/drivers/"]')) tb = t; });
+  var evl = []; if (tb) { var hr0 = tb.querySelector('thead tr') || tb.querySelector('tr'); if (hr0) [].slice.call(hr0.querySelectorAll('a[href*="/events/"]')).forEach(function (a) { evl.push(a.getAttribute('href')); }); }
+  if (tb) { var hr = tb.querySelector('thead tr') || tb.querySelector('tr'); heads = hr ? [].slice.call(hr.children).map(function (x) { return cl(x.textContent); }) : []; }
+  links.forEach(function (a) {
+    var slug = (a.getAttribute('href').split('/drivers/')[1] || '').split(/[?#\/]/)[0]; if (!slug || seen[slug]) return;
+    var row = a.closest('tr') || a.parentElement && a.parentElement.parentElement; if (!row) return; seen[slug] = 1;
+    var cells = [].slice.call(row.children).map(function (x) { return cl(x.textContent); });
+    var nums = cells.map(function (x) { return parseFloat(String(x).replace(',', '.')); });
+    var place = parseInt(cells[0], 10); if (isNaN(place)) place = rows.length + 1;
+    var sum = nums[nums.length - 1]; if (isNaN(sum)) sum = 0;
+    var st = []; if (heads.length === cells.length) for (var i = 3; i < cells.length - 2; i++) if (cells[i] && !/^[-–—]?$/.test(cells[i]) && cells[i] !== '0') st.push({ h: heads[i], v: cells[i] });
+    rows.push({ place: place, name: cl(a.textContent) || cells[1], slug: slug, team: cells[2] || '', sum: sum, st: st });
+  });
+  if (!rows.length) throw new Error('таблицю не знайдено');
+  var title = cl((d.querySelector('h1') || {}).textContent || '');
+  if (!evl.length) [].slice.call(d.querySelectorAll('a[href*="/events/"]')).forEach(function (a) { var h = a.getAttribute('href'); if (evl.indexOf(h) < 0) evl.push(h); });
+  return { rows: rows, title: title, ts: Date.now(), evl: evl };
+}
+var DEF_EVT = 'https://udl.com.ua/events/udc-winter-round-1-hrupa-a/broadcast';
+function evtUrl(r) {
+  var e = ev(); if (e.udlEvt) return e.udlEvt;
+  var l = r && r.evl && r.evl.length ? r.evl[r.evl.length - 1] : ''; if (!l) return DEF_EVT;
+  var m = /\/events\/([^\/?#]+)/.exec(l); return m ? 'https://udl.com.ua/events/' + m[1] + '/broadcast' : DEF_EVT;
+}
+function battleParse(html, name) {
+  var d = new DOMParser().parseFromString(html, 'text/html'), H = /^(\d+)\s+№\s*(\d+)\s+(.+?)\s+(\d+(?:[.,]\d+)?)$/, R = /^№\s*(\d+)\s+(.+?)\s+(\d+)\s*[-–:]\s*(\d+)\s+проти\s+(\d+)\s*[-–:]\s*(\d+)$/i;
+  var secs = [], cur = null, all = d.body ? d.body.querySelectorAll('*') : [];
+  function own(el, re) { var t = cl(el.textContent); if (!re.test(t)) return null; for (var k = 0; k < el.children.length; k++) if (re.test(cl(el.children[k].textContent))) return null; return t; }
+  for (var i = 0; i < all.length; i++) {
+    var el = all[i], t;
+    if ((t = own(el, H))) { var m = H.exec(t); cur = { place: +m[1], num: m[2], name: m[3], pts: parseFloat(m[4].replace(',', '.')), b: [] }; secs.push(cur); continue; }
+    if (cur && (t = own(el, R))) { var r = R.exec(t); cur.b.push({ num: r[1], opp: r[2], l: +r[3], c: +r[4], ol: +r[5], oc: +r[6] }); }
+  }
+  var first = String(name || '').toLowerCase(), sec = null;
+  secs.forEach(function (x) { if (!sec && x.b.length && x.name.toLowerCase() === first) sec = x; });
+  secs.forEach(function (x) { if (!sec && x.b.length && first && x.name.toLowerCase().indexOf(first.split(' ')[0]) >= 0 && x.name.toLowerCase().indexOf(first.split(' ').slice(-1)[0]) >= 0) sec = x; });
+  var title = cl((d.querySelector('h1') || {}).textContent || '');
+  return { sec: sec, title: title, n: secs.length, ts: Date.now() };
+}
+function udlTitle(url) { var m = /championship=([^&]+)/.exec(url), c = /class=([^&]+)/.exec(url); return (m ? decodeURIComponent(m[1]).replace(/-/g, ' ').toUpperCase() : 'Рейтинг') + (c ? ' · ' + c[1].toUpperCase() : ''); }
+function udlOpen(pid, rb) {
+  var p = pilotById(pid); if (!p) return; var url = udlUrl(), old = $('udl'); if (old) old.remove();
+  var o = document.createElement('div'); o.id = 'udl'; o.className = 'cpk';
+  o.innerHTML = '<div class="pkw" data-close="1"></div><div class="pk2 in udlb" role="dialog" aria-label="Рейтинг"><div class="grab"></div><div id="udlc"><div class="empty">Завантажую рейтинг…</div></div></div>';
+  o.addEventListener('click', function (e) {
+    if (e.target.closest('[data-close]')) return o.remove();
+    var b = e.target.closest('[data-udl]'); if (b) { p.udl = b.getAttribute('data-udl'); rebind = false; save(); enqPilot(p); paint(S.udlCache && S.udlCache[url]); toast('Профіль UDL прив’язано'); }
+    if (e.target.closest('[data-rebind]')) { rebind = true; paint(S.udlCache && S.udlCache[url]); }
+    if (e.target.closest('[data-hist]')) { o.remove(); return histOpen(pid); }
+    var w = e.target.closest('[data-web]'); if (w) { if (window.PWNative && PWNative.open) nat('open', url); else window.open(url, '_blank'); }
+    if (e.target.closest('[data-rel]')) { load(); }
+    var ev2 = e.target.closest('[data-evt]'); if (ev2) { var u2 = ev2.getAttribute('data-evt'); if (window.PWNative && PWNative.open) nat('open', u2); else window.open(u2, '_blank'); }
+  });
+  document.body.appendChild(o);
+  var rebind = !!rb, qv = '';
+  function bindView(c, hd, r) {
+    c.innerHTML = hd + '<div class="tm">Хто з бази UDL — ' + esc(p.name) + '? Один раз, далі запам’ятаю.</div><input id="udq" class="udq" type="search" placeholder="Пошук: прізвище або ім’я" autocomplete="off" value="' + esc(qv) + '"><div class="udl" id="udlist"><div class="tm">Завантажую базу пілотів…</div></div>' + (p.udl ? '<button class="lnk" data-close="1">Скасувати</button>' : '');
+    var inp = $('udq'), base = (r ? r.rows : []).map(function (x) { return { slug: x.slug, name: x.name, sub: x.team, pl: x.place, sum: x.sum }; }), all = null;
+    function draw() {
+      var box = $('udlist'); if (!box) return; var q = udlNorm(qv).trim(), seen = {}, items = [];
+      var first = udlNorm(p.name.split(' ')[0]), src = base.concat((all || []).map(function (x) { return { slug: x.slug, name: x.name, sub: x.car }; }));
+      src.forEach(function (x) { if (seen[x.slug]) return; var n = udlNorm(x.name + ' ' + x.slug); if (q ? q.split(/\s+/).every(function (w) { return n.indexOf(w) >= 0; }) : n.indexOf(first) >= 0) { seen[x.slug] = 1; items.push(x); } });
+      box.innerHTML = items.length ? items.slice(0, 40).map(function (x) { return '<button class="udr' + (x.slug === p.udl ? ' mine' : '') + '" data-udl="' + esc(x.slug) + '"><i>' + (x.pl || '') + '</i><span>' + esc(x.name) + '<small>' + esc(x.sub || '') + '</small></span>' + (x.sum != null ? '<b>' + fmt(x.sum) + '</b>' : '') + '</button>'; }).join('') : '<div class="tm">' + (all ? 'Нікого не знайдено.' : 'Завантажую базу пілотів…') + '</div>';
+    }
+    inp.addEventListener('input', function () { qv = inp.value; draw(); });
+    draw(); drvAll().then(function (l) { all = l; draw(); }).catch(function () { all = []; draw(); });
+  }
+  function lastStage(me) {
+    var x = me && me.st && me.st.length ? me.st[me.st.length - 1] : null; if (!x) return null;
+    var pts = parseFloat(String(x.v).replace(',', '.')), pl = /Місце:?\s*(\d+)/i.exec(x.v);
+    return { name: x.h.replace(/\s+\d{1,2}\s+\S+\.?$/, ''), pts: isNaN(pts) ? null : pts, place: pl ? +pl[1] : null };
+  }
+  function paint(r, err) {
+    var c = $('udlc'); if (!c) return;
+    if (!r && err && (rebind || !p.udl)) { if ($('udq')) return; bindView(c, '<div class="udh">' + avatar(p, 'md') + '<div><b class="udn">' + esc(p.name) + '</b><small>Прив’язка профілю UDL</small></div></div>', null); hydrate(); return; }
+    if (!r) { c.innerHTML = '<div class="empty">' + (err ? 'Не вдалося завантажити: ' + esc(err) : 'Завантажую рейтинг…') + '</div><div class="f2"><button class="btn s" data-rel="1">Ще раз</button><button class="btn s" data-web="1">На сайті</button></div>'; return; }
+    var me = null; r.rows.forEach(function (x) { if (p.udl && x.slug === p.udl) me = x; });
+    var hd = '<div class="udh">' + avatar(p, 'md') + '<div><b class="udn">' + esc(me ? me.name : p.name) + '</b><small>' + esc(udlTitle(url)) + '</small></div></div>';
+    if (rebind || !p.udl) { if ($('udq')) return; bindView(c, hd, r); hydrate(); return; }
+    if (!me) {
+      c.innerHTML = hd + '<div class="empty">' + esc(p.name) + ' не виступає в цьому рейтингу (' + esc(udlTitle(url)) + ').</div><div class="f2"><button class="btn" data-hist="1">Історія виступів</button><button class="btn s" data-rebind="1">Змінити профіль</button></div>';
+      hydrate(); return;
+    }
+    var ls = lastStage(me);
+    c.innerHTML = hd +
+      '<div class="udbig"><span class="kl">Загальне місце</span><b>P' + me.place + '</b><small>з ' + r.rows.length + ' пілотів</small></div>' +
+      '<div class="udk2"><div><span class="kl">Загальні очки</span><b>' + fmt(me.sum) + '</b></div>' +
+      '<div><span class="kl">Останній етап</span><b>' + (ls && ls.place ? 'P' + ls.place : '—') + (ls && ls.pts != null ? ' · ' + fmt(ls.pts) : '') + '</b></div></div>' +
+      '<div id="udbt" class="udbt"><div class="tm">Завантажую заїзди етапу…</div></div>' +
+      '<div class="udf"><span class="tm">udl.com.ua · ' + hhmm(r.ts) + (err ? ' · офлайн' : '') + '</span><button class="lnk" data-rel="1">Оновити</button><button class="lnk" data-web="1">На сайті</button></div>';
+    hydrate(); battles(r, me);
+  }
+  function battles(r, me) {
+    var eu = evtUrl(r); S.udlBt = S.udlBt || {};
+    function show(b, err) {
+      var box = $('udbt'); if (!box) return;
+      if (!b || !b.sec) { box.innerHTML = '<div class="tm">' + (err ? 'Заїзди етапу не завантажились.' : b ? 'Заїзди пілота на сторінці етапу не знайдено.' : 'Завантажую заїзди етапу…') + '</div><button class="lnk" data-evt="' + esc(eu) + '">Відкрити сітку етапу на сайті</button>'; return; }
+      var x = b.sec, w = 0, lo = 0;
+      var rows = x.b.map(function (t) { var mine = t.l + t.c, his = t.ol + t.oc, k = mine > his ? 'w' : mine < his ? 'l' : 'd'; if (k === 'w') w++; if (k === 'l') lo++;
+        return '<div class="btr ' + k + '"><span class="bto"><small>№' + esc(t.num) + '</small>' + esc(t.opp) + '</span><span class="bts"><b>' + t.l + '·' + t.c + '</b><i>' + mine + ':' + his + '</i><b>' + t.ol + '·' + t.oc + '</b></span></div>'; }).join('');
+      box.innerHTML = '<div class="bth"><span class="kl">' + esc(b.title || 'Етап') + '</span><span class="tm">' + w + ' перемог · ' + lo + ' поразок</span></div><div class="btl"><div class="btr bhd"><span class="bto">Суперник</span><span class="bts"><b>Лід·Чейз</b><i>Σ</i><b>Суперник</b></span></div>' + rows + '</div>' +
+        '<button class="lnk" data-evt="' + esc(eu) + '">Відкрити сітку етапу на сайті</button>';
+    }
+    show(S.udlBt[eu + '|' + me.slug] || null);
+    httpText(eu).then(function (h) { var b = battleParse(h, me.name); S.udlBt = {}; S.udlBt[eu + '|' + me.slug] = b; save(); show(b); }).catch(function () { show(S.udlBt[eu + '|' + me.slug] || null, true); });
+  }
+  function load() {
+    S.udlCache = S.udlCache || {}; paint(S.udlCache[url] || null);
+    httpText(url).then(function (h) { var r = udlParse(h); S.udlCache = {}; S.udlCache[url] = r; S.udlLast = url; save(); paint(r); })
+      .catch(function (e) { paint(S.udlCache[url] || null, String(e && e.message || e)); });
+  }
+  load();
+}
+/* 0.08 — Історія виступів пілота (udl.com.ua: сторінка пілота + турнірні таблиці чемпіонатів) */
+var UDL_HOST = 'https://udl.com.ua', HIST_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4h8v5a4 4 0 01-8 0z"/><path d="M8 6H5v1a3 3 0 003 3M16 6h3v1a3 3 0 01-3 3M12 13v4M8 20h8M10 17h4v3h-4z"/></svg>';
+var UA_MON = ['січня', 'лютого', 'березня', 'квітня', 'травня', 'червня', 'липня', 'серпня', 'вересня', 'жовтня', 'листопада', 'грудня'];
+function uaDate(s) { var m = /(\d{1,2})\s+(\S+)\s+(\d{4})/.exec(s || ''); if (!m) return { t: 0, d: cl(s) }; var mo = UA_MON.indexOf(m[2].toLowerCase()); return { t: mo < 0 ? 0 : new Date(+m[3], mo, +m[1]).getTime(), d: (m[1].length < 2 ? '0' : '') + m[1] + '.' + (mo < 0 ? '??' : (mo < 9 ? '0' : '') + (mo + 1)) + '.' + m[3].slice(2) }; }
+function hKey(s) { return cl(s).toLowerCase().replace(/[—–-]/g, '-').replace(/\s*·\s*/g, '·'); }
+function slugOf(href, kind) { return (String(href || '').split('/' + kind + '/')[1] || '').split(/[?#\/]/)[0]; }
+function drvParse(html) {
+  var d = new DOMParser().parseFromString(html, 'text/html'), rows = [], st = {};
+  [].slice.call(d.querySelectorAll('div')).forEach(function (el) {
+    var t = cl(el.textContent).toLowerCase(), k = t === 'подій' ? 'ev' : t === 'перемог' ? 'win' : t === 'подіумів' ? 'pod' : '';
+    if (k && !el.children.length && el.nextElementSibling && st[k] == null) { var n = parseInt(cl(el.nextElementSibling.textContent), 10); if (!isNaN(n)) st[k] = n; }
+  });
+  [].slice.call(d.querySelectorAll('a[href*="/events/"]')).forEach(function (a) {
+    var cell = a.parentElement, row = cell && cell.parentElement; if (!row || row.children.length !== 3 || row.children[0] !== cell) return;
+    var sp = cell.querySelector('span'), dt = uaDate(cl(row.children[1].textContent)), pt = cl(row.children[2].textContent), pl = parseInt(pt, 10);
+    rows.push({ ev: slugOf(a.getAttribute('href'), 'events'), name: cl(a.textContent), champ: sp ? cl(sp.textContent) : '', date: dt.d, t: dt.t, place: isNaN(pl) ? null : pl });
+  });
+  var img = d.querySelector('img[alt^="Фото пілота"]');
+  return { name: cl((d.querySelector('h1') || {}).textContent || ''), stats: st, photo: img ? img.getAttribute('src') : '', rows: rows };
+}
+function chListParse(html) {
+  var d = new DOMParser().parseFromString(html, 'text/html'), map = {};
+  [].slice.call(d.querySelectorAll('a[href*="/championships/"]')).forEach(function (a) {
+    var slug = slugOf(a.getAttribute('href'), 'championships'), img = a.querySelector('img'), h = a.querySelector('h3'); if (!slug || (!img && !h)) return;
+    var cls = ''; [].slice.call(a.querySelectorAll('span')).forEach(function (s) { var t = cl(s.textContent); if (!cls && /^(semi-pro|pro(\s*-?\s*\d)?)$/i.test(t)) cls = t.toUpperCase(); });
+    var y = /(\d{4})\s*рік/.exec(a.textContent || ''), o = { slug: slug, cls: cls, year: y ? +y[1] : 0, title: cl(h ? h.textContent : img.getAttribute('alt')) };
+    if (img && img.getAttribute('alt')) map[hKey(img.getAttribute('alt'))] = o;
+    if (h) map[hKey(cl(h.textContent) + (o.year ? ' ' + o.year : ''))] = map[hKey(cl(h.textContent) + (o.year ? ' ' + o.year : ''))] || o;
+  });
+  return map;
+}
+function standParse(html, slug) {
+  var d = new DOMParser().parseFromString(html, 'text/html'), head = null;
+  [].slice.call(d.querySelectorAll('div')).forEach(function (el) {
+    if (head || el.children.length || cl(el.textContent) !== 'Поз.') return;
+    var h = el.parentElement && el.parentElement.parentElement; if (h && h.nextElementSibling && h.nextElementSibling.querySelector('a[href*="/drivers/"]')) head = h;
+  });
+  if (!head) throw new Error('таблицю не знайдено');
+  var stages = [].slice.call(head.querySelectorAll('[title]')).map(function (x) { var c = x.querySelector('div'); return { t: x.getAttribute('title'), city: c ? cl(c.textContent) : '' }; });
+  var rows = [].slice.call(head.nextElementSibling.children).filter(function (r) { return r.querySelector('a[href*="/drivers/"]'); }), me = null;
+  rows.forEach(function (r) {
+    var a = r.querySelector('a[href*="/drivers/"]'); if (me || slugOf(a.getAttribute('href'), 'drivers') !== slug) return;
+    var pos = parseInt(cl((r.querySelector('.unskew-text') || r.querySelector('div')).textContent), 10), fx = r.querySelector('.flex-1'), tot = parseFloat(cl(r.lastElementChild.textContent).replace(',', '.'));
+    var cells = fx ? [].slice.call(fx.children).map(function (c) { var tip = c.querySelector('[role="tooltip"]'), sp = c.querySelector('span'), v = parseFloat(cl(sp ? sp.textContent : c.textContent).replace(',', '.')); return { v: isNaN(v) ? null : v, info: tip ? cl(tip.textContent) : '' }; }) : [];
+    me = { pos: isNaN(pos) ? null : pos, total: isNaN(tot) ? 0 : tot, cells: cells };
+  });
+  return { stages: stages, me: me, n: rows.length, title: cl((d.querySelector('h1') || {}).textContent || '') };
+}
+function histBuild(drv, list, stands) {
+  var champs = [], by = {};
+  drv.rows.forEach(function (r) {
+    var k = hKey(r.champ) || '—', c = by[k];
+    if (!c) { var meta = list[k] || null; c = by[k] = { name: r.champ || 'Інші події', slug: meta ? meta.slug : '', cls: meta ? meta.cls : '', ev: [], last: 0 }; champs.push(c); }
+    c.ev.push(r); if (r.t > c.last) c.last = r.t;
+  });
+  champs.forEach(function (c) {
+    var s = c.slug && stands[c.slug]; c.ok = !!(s && s.me); if (!c.ok) return;
+    c.pos = s.me.pos; c.total = s.me.total; c.n = s.n;
+    c.stages = s.stages.map(function (x, i) { var cell = s.me.cells[i] || {}; return { t: x.t, city: x.city, v: cell.v, info: cell.info || '' }; });
+    c.ev.forEach(function (r) { c.stages.forEach(function (x, i) { if (hKey(x.t) === hKey(r.name)) { r.pts = x.v; r.info = x.info; r.si = i + 1; } }); });
+  });
+  champs.sort(function (a, b) { return b.last - a.last; });
+  champs.forEach(function (c) { c.ev.sort(function (a, b) { return b.t - a.t; }); });
+  var pl = drv.rows.map(function (r) { return r.place; }).filter(function (x) { return x; });
+  return { name: drv.name, stats: drv.stats, best: pl.length ? Math.min.apply(null, pl) : null, champs: champs, ts: Date.now() };
+}
+function plTag(n) { return '<i class="hpl' + (n === 1 ? ' p1' : n && n <= 3 ? ' p3' : '') + '">' + (n ? n : '—') + '</i>'; }
+function drvListParse(html) {
+  var d = new DOMParser().parseFromString(html, 'text/html'), out = [];
+  [].slice.call(d.querySelectorAll('a[href*="/drivers/"]')).forEach(function (a) { var h = a.querySelector('h2,h3,h4'); if (!h) return; var slug = slugOf(a.getAttribute('href'), 'drivers'), pp = a.querySelector('p'); if (slug) out.push({ slug: slug, name: cl(h.textContent), car: pp ? cl(pp.textContent) : '' }); });
+  return out;
+}
+function drvAll() {
+  var c = S.udlDrv; if (c && c.list && c.list.length && Date.now() - c.ts < 864e5) return Promise.resolve(c.list);
+  var all = [], seen = {};
+  function pg(i) { return httpText(UDL_HOST + '/drivers?page=' + i).then(function (h) { var l = drvListParse(h), nw = 0; l.forEach(function (x) { if (!seen[x.slug]) { seen[x.slug] = 1; all.push(x); nw++; } }); if (nw && i < 30) return pg(i + 1); }); }
+  return pg(1).then(function () { if (all.length) { S.udlDrv = { ts: Date.now(), list: all }; save(); } return all; }, function (e) { if (all.length) return all; if (c && c.list) return c.list; throw e; });
+}
+function udlNorm(s) { return String(s || '').toLowerCase().replace(/[’'ʼ`]/g, '').replace(/ё/g, 'е'); }
+function histOpen(pid) {
+  var p = pilotById(pid); if (!p) return; var old = $('hist'); if (old) old.remove();
+  var o = document.createElement('div'); o.id = 'hist'; o.className = 'cpk';
+  o.innerHTML = '<div class="pkw" data-close="1"></div><div class="pk2 in udlb" role="dialog" aria-label="Історія виступів"><div class="grab"></div><div id="histc"></div></div>';
+  function web(u) { if (window.PWNative && PWNative.open) nat('open', u); else window.open(u, '_blank'); }
+  o.addEventListener('click', function (e) {
+    if (e.target.closest('[data-close]')) return o.remove();
+    if (e.target.closest('[data-rel]')) return load();
+    if (e.target.closest('[data-bind]') || e.target.closest('[data-rebind]')) { o.remove(); return udlOpen(pid, true); }
+    var w = e.target.closest('[data-href]'); if (w) web(w.getAttribute('data-href'));
+  });
+  document.body.appendChild(o);
+  function hd(h) { return '<div class="udh">' + avatar(p, 'md') + '<div><b class="udn">' + esc(h && h.name || p.name) + '</b><small>Історія виступів · udl.com.ua</small></div></div>'; }
+  function paint(h, err) {
+    var c = $('histc'); if (!c) return;
+    if (!p.udl) { c.innerHTML = hd() + '<div class="empty">Профіль UDL не прив’язано. Відкрийте рейтинг і оберіть пілота в таблиці — один раз.</div><div class="f2"><button class="btn" data-bind="1">Прив’язати профіль</button></div>'; hydrate(); return; }
+    if (!h) { c.innerHTML = hd() + '<div class="empty">' + (err ? 'Не вдалося завантажити: ' + esc(err) : 'Завантажую історію…') + '</div>' + (err ? '<div class="f2"><button class="btn s" data-rel="1">Ще раз</button><button class="btn s" data-href="' + UDL_HOST + '/drivers/' + esc(p.udl) + '">На сайті</button></div>' : ''); hydrate(); return; }
+    var s = h.stats || {};
+    var kp = '<div class="hk4"><div><span class="kl">Подій</span><b>' + (s.ev != null ? s.ev : h.champs.reduce(function (a, c) { return a + c.ev.length; }, 0)) + '</b></div><div><span class="kl">Перемог</span><b>' + (s.win || 0) + '</b></div><div><span class="kl">Подіумів</span><b>' + (s.pod || 0) + '</b></div><div><span class="kl">Найкраще</span><b>' + (h.best ? 'P' + h.best : '—') + '</b></div></div>';
+    var ch = h.champs.map(function (cc, i) {
+      var url = cc.slug ? UDL_HOST + '/championships/' + cc.slug : '';
+      var strip = cc.ok ? '<div class="hst">' + cc.stages.map(function (x, k) { return '<span class="' + (x.v == null ? 'no' : '') + '" title="' + esc(x.t + (x.info ? ' · ' + x.info : '')) + '"><small>Е' + (k + 1) + '</small>' + (x.v == null ? '—' : fmt(x.v)) + '</span>'; }).join('') + '</div>' : '';
+      var evs = cc.ev.map(function (r) {
+        return '<button class="hev" data-href="' + UDL_HOST + '/events/' + esc(r.ev) + '"><span class="hdt">' + esc(r.date) + '</span><span class="hnm">' + esc(r.name) + (r.info ? '<small>' + esc(r.info) + '</small>' : '') + '</span>' + (r.pts != null ? '<b class="hpt">' + fmt(r.pts) + '<small>оч</small></b>' : '') + plTag(r.place) + '</button>';
+      }).join('');
+      return '<details class="hch"' + (i === 0 ? ' open' : '') + '><summary><span class="hcn"><b>' + esc(cc.name) + '</b><small>' + esc([cc.cls, cc.ev.length + ' ' + (cc.ev.length === 1 ? 'подія' : cc.ev.length < 5 ? 'події' : 'подій')].filter(Boolean).join(' · ')) + '</small></span>' +
+        (cc.ok ? '<span class="hcp"><b>' + (cc.pos ? 'P' + cc.pos : '—') + '</b><small>' + fmt(cc.total) + ' оч' + (cc.n ? ' · з ' + cc.n : '') + '</small></span>' : '<span class="hcp"><small>без таблиці</small></span>') + '</summary>' +
+        strip + '<div class="hevl">' + evs + '</div>' + (url ? '<button class="lnk" data-href="' + url + '">Турнірна таблиця на сайті</button>' : '') + '</details>';
+    }).join('');
+    c.innerHTML = hd(h) + kp + (h.champs.length ? '<div class="hchl">' + ch + '</div>' : '<div class="empty">На UDL ще немає виступів.</div>') +
+      '<div class="udf"><span class="tm">udl.com.ua · ' + hhmm(h.ts) + (err ? ' · офлайн' : '') + '</span><button class="lnk" data-rel="1">Оновити</button><button class="lnk" data-href="' + UDL_HOST + '/drivers/' + esc(p.udl) + '">На сайті</button></div><button class="lnk" data-rebind="1">Не той пілот? Змінити профіль</button>';
+    hydrate();
+  }
+  function load() {
+    S.udlHist = S.udlHist || {}; var slug = p.udl, cache = slug ? S.udlHist[slug] : null; paint(cache || null);
+    if (!slug) return;
+    Promise.all([httpText(UDL_HOST + '/drivers/' + slug), httpText(UDL_HOST + '/championships').catch(function () { return ''; })]).then(function (res) {
+      var drv = drvParse(res[0]), list = res[1] ? chListParse(res[1]) : {}, need = {};
+      drv.rows.forEach(function (r) { var m = list[hKey(r.champ)]; if (m) need[m.slug] = 1; });
+      var slugs = Object.keys(need), stands = {};
+      return Promise.all(slugs.map(function (cs) { return httpText(UDL_HOST + '/championships/' + cs).then(function (h) { try { stands[cs] = standParse(h, slug); } catch (e) {} }).catch(function () {}); }))
+        .then(function () { var h = histBuild(drv, list, stands); S.udlHist[slug] = h; save(); if (p.udl === slug) paint(h); });
+    }).catch(function (e) { paint(cache || null, String(e && e.message || e)); });
+  }
+  load();
+}
+function carPick(pid) {
+  var p = pilotById(pid), e = ev(); if (!p) return; var cs = carsOf(p), cur = carOf(p, e), old = $('cpk'); if (old) old.remove();
+  var o = document.createElement('div'); o.id = 'cpk'; o.className = 'cpk';
+  o.innerHTML = '<div class="pkw" data-close="1"></div><div class="pk2 in" role="dialog" aria-label="Авто пілота"><div class="grab"></div><div class="kl">' + esc(p.name) + ' · авто на ' + (isTrain(e) ? 'тренування' : 'змагання') + '</div>' +
+    (cs.length ? cs.map(function (c) { return '<button class="cpr' + (cur && cur.id === c.id ? ' on' : '') + '" data-act="carSet" data-p="' + p.id + '" data-id="' + c.id + '"><b>' + esc(c.name) + '</b><small>' + esc([c.season, c.purpose === 'train' ? 'тренування' : c.purpose === 'comp' ? 'змагання' : ''].filter(Boolean).join(' · ')) + '</small><i></i></button>'; }).join('') : '<div class="empty">У профілі пілота ще немає авто. Додайте його у вкладці «Команда».</div>') +
+    '<button class="btn s" data-close="1">Закрити</button></div>';
+  o.addEventListener('click', function (e2) { if (e2.target.closest('[data-close]')) o.remove(); });
+  document.body.appendChild(o);
+}
+
+/* ---------- export ---------- */
+function isNative() { return window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform(); }
+function b64FromBytes(u8) { var s = '', i; for (i = 0; i < u8.length; i += 8192) s += String.fromCharCode.apply(null, u8.subarray(i, i + 8192)); return btoa(s); }
+function saveFile(name, bytes, mime) {
+  if (isNative() && window.Capacitor.Plugins && window.Capacitor.Plugins.Filesystem && window.Capacitor.Plugins.Share) {
+    var P = window.Capacitor.Plugins;
+    return P.Filesystem.writeFile({ path: name, data: b64FromBytes(bytes), directory: 'CACHE' }).then(function (r) {
+      return P.Share.share({ title: name, url: r.uri, dialogTitle: 'Зберегти або надіслати' });
+    }).then(function () { toast('Готово'); }).catch(function (err) { if (!/cancel/i.test(String(err && err.message))) toast('Не вдалося зберегти'); });
+  }
+  try {
+    var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([bytes], { type: mime })); a.download = name; document.body.appendChild(a); a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000); toast('Збережено');
+  } catch (e) { toast('Не вдалося зберегти'); }
+  return Promise.resolve();
+}
+var TR = { а: 'a', б: 'b', в: 'v', г: 'h', ґ: 'g', д: 'd', е: 'e', є: 'ie', ж: 'zh', з: 'z', и: 'y', і: 'i', ї: 'i', й: 'i', к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't', у: 'u', ф: 'f', х: 'kh', ц: 'ts', ч: 'ch', ш: 'sh', щ: 'shch', ь: '', ю: 'iu', я: 'ia', ы: 'y', э: 'e', ъ: '' };
+function pName(s) { return String(s || 'event').toLowerCase().replace(/[а-яіїєґыэъ]/g, function (c) { return TR[c] || ''; }).replace(/[^\w]+/g, '_').replace(/^_|_$/g, '') || 'event'; }
+function exportXlsx() {
+  if (!window.XLSX) { toast('Експорт недоступний'); return; }
+  var c = calc(), l = c.l.slice().sort(function (a, b) { return a.ts - b.ts; });
+  var T = { time: 'Час тренування', tire_replace: 'Заміна гуми', tire_mount: 'Шиномонтаж', fuel_barrel: 'Бочка', fuel_canister: 'Каністра з бочки', can_new: 'Нова каністра', can_use: 'Каністра: використано', can_fill: 'Каністра: долили', expense: 'Витрата' };
+  var pay = function (x) { return x.pay === 'cash' ? 'Готівка' : x.pay === 'card' ? 'Безнал' : ''; };
+  var log = [['Дата', 'Час', 'Тип', 'Пілот', 'Сесія', 'Категорія', 'К-сть шт', 'Літри', 'Сума ₴', 'Оплата', 'Коментар']];
+  l.forEach(function (x) { log.push([x.day || '', hhmm(x.ts), T[x.t] || x.t, x.pilot || '', x.ses || '', x.cat || '', x.qty != null ? x.qty : '', x.l != null ? x.l : '', x.amt != null ? x.amt : '', pay(x), (x.t === 'time' ? [dfmt(x.ms), x.note].filter(Boolean).join(' · ') : (x.note || ''))]); });
+  var exr = [['Дата', 'Категорія', 'Опис', 'Сума ₴', 'Оплата']];
+  l.filter(function (x) { return x.t === 'expense'; }).forEach(function (x) { exr.push([x.day || '', x.cat || '', x.note || '', x.amt || 0, pay(x)]); });
+  var sess = sessionsFor(c.e); c.rep.forEach(function (x) { if (x.ses && sess.indexOf(x.ses) < 0) sess.push(x.ses); });
+  var pil = S.pilots.map(function (p) { return p.name; }); c.rep.forEach(function (x) { if (x.pilot && pil.indexOf(x.pilot) < 0) pil.push(x.pilot); });
+  var tr = [['Пілот'].concat(sess, ['Разом'])];
+  pil.forEach(function (p) { var row = [p], t = 0; sess.forEach(function (s) { var q = sum(c.rep.filter(function (x) { return x.pilot === p && x.ses === s; }), function (x) { return x.qty; }); t += q; row.push(q); }); row.push(t); tr.push(row); });
+  var fl = [['Дата', 'Дія', 'Літри', 'Каністра №', 'Коментар']];
+  l.filter(function (x) { return x.t !== 'expense' && x.t !== 'time' && !/^tire/.test(x.t); }).forEach(function (x) { fl.push([x.day || '', T[x.t], x.l || 0, x.n || '', x.note || '']); });
+  fl.push([]); fl.push(['Формат палива', c.e.fuelFmt === 'cans' ? 'Тільки каністри' : 'Бочка + каністри']);
+  if (c.cm) c.cans.forEach(function (v, i) { fl.push(['Каністра №' + (i + 1), '', v]); });
+  var pr = [['Пілот', 'Номер', 'Авто', 'Сезон', 'Призначення', 'Номерний знак', 'Двигун', 'Потужність, к.с.', 'КПП', 'Диференціал', 'Підвіска', 'Гальма', 'Кузов / аеро', 'Інше', 'Тюнінг', 'Опис', 'Фото, шт', 'Нотатки']];
+  S.pilots.forEach(function (p) { var cs = carsOf(p); if (!cs.length) pr.push([p.name, p.num, '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', p.notes || '']); cs.forEach(function (car) { var sp = car.spec || {}; pr.push([p.name, p.num, car.name, car.season, purposeRu(car.purpose), car.plate || '', sp.engine || '', sp.power || '', sp.trans || '', sp.diff || '', sp.susp || '', sp.brakes || '', sp.body || '', sp.other || '', (car.parts || []).join(', '), car.desc || '', car.photos.length, p.notes || '']); }); });
+  var tmr = [['Дата', 'Час', 'Тривалість', 'Хвилин', 'Нотатка']];
+  c.tms.slice().sort(function (a, b) { return a.ts - b.ts; }).forEach(function (x) { tmr.push([x.day || '', hhmm(x.ts), dfmt(x.ms), Math.round((+x.ms || 0) / 60000), x.note || '']); });
+  tmr.push([]); tmr.push(['Разом', '', dfmt(c.timeSaved), Math.round(c.timeSaved / 60000)]);
+  var wb = XLSX.utils.book_new();
+  [['Лог подій', log], ['Витрати', exr], ['Гума', tr], ['Паливо', fl], ['Пілоти й авто', pr], ['Час', tmr]].forEach(function (p) {
+    var ws = XLSX.utils.aoa_to_sheet(p[1]); ws['!cols'] = (p[1][0] || []).map(function () { return { wch: 16 }; }); XLSX.utils.book_append_sheet(wb, ws, p[0]);
+  });
+  var buf = XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
+  saveFile('RacingArt_' + pName(c.e.name) + '.xlsx', new Uint8Array(buf), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+}
+function backup() {
+  var bytes = new TextEncoder().encode(JSON.stringify(S));
+  saveFile('RacingArt_backup_' + dayStr(Date.now()) + '.json', bytes, 'application/json');
+}
+
+function refreshStrip() {
+  var ed = ui.edit, el = $('pstrip'); if (!ed || !el) return;
+  var photos = ed.id ? (carById(ed.id) || { photos: [] }).photos : (ed.pend || []);
+  el.innerHTML = stripHtml(photos, ed.id || ''); var n = $('pcnt'); if (n) n.textContent = photos.length; hydrate();
+}
+
+/* ---------- photo viewer ---------- */
+function showPhoto(carId, pid) {
+  pUrl(pid).then(function (u) {
+    if (!u) return toast('Фото недоступне');
+    var o = document.createElement('div'); o.className = 'ov'; o.id = 'ov';
+    o.innerHTML = '<img src="' + u + '" alt=""><div class="f2"><button class="btn s" data-act="ovClose">Закрити</button><button class="btn d" data-act="ovDel" data-id="' + carId + '" data-pid="' + pid + '">Видалити</button></div>';
+    document.body.appendChild(o);
+  });
+}
+
+/* ---------- actions ---------- */
+function val(id) { var e = $(id); return e ? e.value : ''; }
+var arm = null;
+function enqAll() {
+  S.events.forEach(enqEvent); S.pilots.forEach(enqPilot); S.cars.forEach(enqCar);
+  S.log.slice().sort(function (a, b) { return a.ts - b.ts; }).forEach(function (l) { if (evById(l.ev)) enqLog(l); });
+}
+var A = {
+  fab: function () { if (ui.sh) shClose(); else shOpen('menu'); },
+  shClose: shClose,
+  shMenu: function () { snapF(); ui.sh = 'menu'; shRender(); },
+  shGo: function (b) { shOpen(b.getAttribute('data-v')); },
+  goPilot: function (b) { ui.pSel = b.getAttribute('data-id'); ui.tab = 'pil'; ui.edit = null; render(); $('view').scrollTop = 0; },
+  lf: function (b) { ui.lf = b.getAttribute('data-v'); render(); },
+  fMode: function (b) {
+    var m = b.getAttribute('data-v'); ui.f.mode = m;
+    ui.f.qty = m === 'mnt' ? 4 : m === 'fb' ? 100 : m === 'fc' ? S.cap : 2; shRender();
+  },
+  fPilot: function (b) { ui.f.pilot = b.getAttribute('data-v'); shRender(); },
+  fSes: function (b) { ui.f.ses = b.getAttribute('data-v'); shRender(); },
+  fCat: function (b) { snapF(); ui.f.cat = b.getAttribute('data-v'); shRender(); },
+  fPay: function (b) { snapF(); ui.f.pay = b.getAttribute('data-v'); shRender(); },
+  fCan: function (b) { ui.f.can = +b.getAttribute('data-v'); shRender(); },
+  fQty: function (b) { ui.f.qty = Math.max(1, (+ui.f.qty || 0) + (+b.getAttribute('data-v'))); shRender(); },
+  fSet: function (b) { ui.f.qty = +b.getAttribute('data-v'); shRender(); },
+  doRep: function () { var f = ui.f; if (!f.pilot) return toast('Додай пілота у вкладці «Команда»'); addLog({ t: 'tire_replace', pilot: f.pilot, ses: f.ses, qty: f.qty }, false, f.pilot + ' · ' + f.ses + ' · ' + fmt(f.qty) + ' шт'); shClose(); },
+  doMnt: function () { addLog({ t: 'tire_mount', qty: ui.f.qty, note: 'шиномонтаж' }, false, 'Шиномонтаж +' + fmt(ui.f.qty) + ' шт'); shClose(); },
+  doBarrel: function () { addLog({ t: 'fuel_barrel', l: ui.f.qty }, false, 'У бочку +' + fmt(ui.f.qty) + ' л'); shClose(); },
+  doCanister: function () { addLog({ t: 'fuel_canister', l: ui.f.qty, qty: 1 }, false, 'Каністра ' + fmt(ui.f.qty) + ' л'); shClose(); },
+  doCanNew: function () { addLog({ t: 'can_new', l: S.cap }, false, 'Нова каністра ' + fmt(S.cap) + ' л'); shClose(); },
+  doCanUse: function () { if (!calc().cans.length) return toast('Немає каністр'); addLog({ t: 'can_use', n: ui.f.can, l: ui.f.qty }, false, '№' + ui.f.can + ': −' + fmt(ui.f.qty) + ' л'); shClose(); },
+  doCanFill: function () { if (!calc().cans.length) return toast('Немає каністр'); addLog({ t: 'can_fill', n: ui.f.can, l: ui.f.qty }, false, '№' + ui.f.can + ': +' + fmt(ui.f.qty) + ' л'); shClose(); },
+  doExp: function () { snapF(); var a = num(ui.f.amt); if (!(a > 0)) return toast('Вкажи суму'); addLog({ t: 'expense', cat: ui.f.cat, amt: a, pay: ui.f.pay, note: (ui.f.note || '').trim() }, false, ui.f.cat + ' ' + fmtH(a)); shClose(); },
+  togDay: function () { S.ui.day = !S.ui.day; save(); applyPrefs(); render(); },
+  togBig: function () { S.ui.big = !S.ui.big; save(); applyPrefs(); render(); },
+  syGo: function () { syncNow(true); },
+  shareCard: function () {
+    var cv = document.createElement('canvas');
+    loadImgs().then(function () {
+      drawReport(cv, 1080);
+      cv.toBlob(function (b) { if (!b) return toast('Не вдалося створити картку'); b.arrayBuffer().then(function (ab) { saveFile('RacingArt_' + pName(ev().name) + '.png', new Uint8Array(ab), 'image/png'); }); }, 'image/png');
+    });
+  },
+  sharePdf: function () {
+    var cv = document.createElement('canvas');
+    loadImgs().then(function () {
+      drawReport(cv, 1080);
+      var u = cv.toDataURL('image/jpeg', 0.92).split(',')[1], bin = atob(u), jpg = new Uint8Array(bin.length), i;
+      for (i = 0; i < bin.length; i++) jpg[i] = bin.charCodeAt(i);
+      saveFile('RacingArt_' + pName(ev().name) + '.pdf', makePdf(jpg, cv.width, cv.height), 'application/pdf');
+    });
+  },
+  del: function (b) {
+    var rec = rmLog(b.getAttribute('data-id'));
+    if (rec) toast('Видалено', function () { S.log.push(rec); save(); enqLog(rec); render(); toast('Повернуто'); });
+  },
+  selPilot: function (b) { ui.pSel = b.getAttribute('data-id'); render(); },
+  newPilot: function () { ui.edit = { k: 'pilot', id: null, pend: '' }; render(); },
+  editPilot: function (b) { ui.edit = { k: 'pilot', id: b.getAttribute('data-id') }; render(); },
+  newCar: function (b) { ui.edit = { k: 'car', id: null, pilotId: b.getAttribute('data-id'), pend: [] }; render(); },
+  viewCar: function (b) { ui.edit = { k: 'carView', id: b.getAttribute('data-id') }; render(); $('view').scrollTop = 0; },
+  editCar: function (b) { ui.edit = { k: 'car', id: b.getAttribute('data-id') }; render(); $('view').scrollTop = 0; },
+  cancel: function () {
+    var ed = ui.edit;
+    if (ed && !ed.id) { if (ed.pend) [].concat(ed.pend).forEach(function (x) { if (x) pDel(x); }); }
+    ui.edit = ed && ed.k === 'car' && ed.id && carById(ed.id) ? { k: 'carView', id: ed.id } : null; render();
+  },
+  savePilot: function () {
+    var n = val('pn').trim(); if (!n) return toast('Вкажи імʼя');
+    var id = ui.edit.id, p = id ? pilotById(id) : null;
+    var fresh = !p;
+    if (!p) { p = { id: uid('p'), carId: '', photo: ui.edit.pend || '' }; S.pilots.push(p); ev().pids.push(p.id); }
+    var old = p.name; p.name = n; p.num = val('pu').trim(); p.notes = val('po').trim(); p.ig = val('pg').trim(); var ul = val('pl').trim(); p.udl = ul ? (ul.split('/drivers/')[1] || ul).split(/[?#\/]/)[0] : '';
+    if (old && old !== n) S.log.forEach(function (x) { if (x.pilot === old) x.pilot = n; });
+    ui.pSel = p.id; ui.edit = null; save(); enqPilot(p); enqEvent(ev()); if (fresh && p.photo) q({ op: 'photo', pilotId: p.id, photoId: p.photo }); render(); toast('Збережено');
+  },
+  delPilot: function (b) { var id = b.getAttribute('data-id'); var dp = pilotById(id); if (dp && dp.photo) pDel(dp.photo); S.pilots = S.pilots.filter(function (x) { return x.id !== id; }); S.events.forEach(function (e) { e.pids = e.pids.filter(function (z) { return z !== id; }); delete e.carMap[id]; }); S.cars.forEach(function (c) { if (c.pilotId === id) c.pilotId = ''; }); ui.edit = null; ui.pSel = ''; save(); q({ op: 'del', sheet: 'Пілоти', id: id }); render(); toast('Видалено'); },
+  saveCar: function () {
+    var n = val('cn').trim(); if (!n) return toast('Вкажи авто');
+    var id = ui.edit.id, c = id ? carById(id) : null;
+    var fresh = !c, pend = ui.edit.pend || [];
+    if (!c) { c = { id: uid('c'), pilotId: ui.edit.pilotId || '', photos: pend.slice() }; S.cars.push(c); }
+    c.name = n; c.season = val('cy').trim(); c.purpose = val('cu2') || 'comp'; c.plate = val('cp').trim(); c.desc = val('cd2').trim(); c.notes = val('co').trim();
+    c.spec = {}; SPEC.forEach(function (f) { var v = val('sp_' + f[0]).trim(); if (v) c.spec[f[0]] = v; });
+    c.parts = val('cr').split(',').map(function (x) { return x.trim(); }).filter(Boolean);
+    ui.edit = { k: 'carView', id: c.id }; save(); enqCar(c); enqEvent(ev()); if (fresh) c.photos.forEach(function (pid) { q({ op: 'photo', carId: c.id, photoId: pid }); }); render(); $('view').scrollTop = 0; toast('Збережено');
+  },
+  delCar: function (b) {
+    var id = b.getAttribute('data-id'), c = carById(id);
+    if (c) c.photos.forEach(pDel);
+    S.cars = S.cars.filter(function (x) { return x.id !== id; }); ui.edit = null; save(); q({ op: 'del', sheet: 'Авто', id: id }); render(); toast('Видалено');
+  },
+  addPhoto: function () { var f = $('pf'); if (f) f.click(); },
+  addPPhoto: function () { var f = $('ppf'); if (f) f.click(); },
+  viewPhoto: function (b) { showPhoto(b.getAttribute('data-id'), b.getAttribute('data-pid')); },
+  ovClose: function () { var o = $('ov'); if (o) o.remove(); },
+  ovDel: function (b) {
+    var c = carById(b.getAttribute('data-id')), pid = b.getAttribute('data-pid');
+    if (c) c.photos = c.photos.filter(function (x) { return x !== pid; });
+    if (ui.edit && ui.edit.pend && Array.isArray(ui.edit.pend)) ui.edit.pend = ui.edit.pend.filter(function (x) { return x !== pid; });
+    pDel(pid); delete urlCache[pid]; save(); A.ovClose(); if (ui.edit && ui.edit.k === 'car') refreshStrip(); else render(); toast('Фото видалено');
+  },
+  setMode: function (b) { var e = ev(); e.mode = b.getAttribute('data-v'); if (e.mode === 'train' && !e.venue) e.venue = S.venues[0]; save(); enqEvent(e); render(); },
+  venue: function (b) { var e = ev(); e.mode = 'train'; e.venue = b.getAttribute('data-v'); save(); enqEvent(e); render(); },
+  addVenue: function () { var n = val('nv').trim(); if (!n) return toast('Вкажи назву'); if (S.venues.indexOf(n) < 0) S.venues.push(n); var e = ev(); e.mode = 'train'; e.venue = n; save(); enqEvent(e); render(); toast('Додано'); },
+  setFuel: function (b) { var e = ev(); e.fuelFmt = b.getAttribute('data-v'); save(); enqEvent(e); render(); },
+  saveFuelCfg: function () { var e = ev(); S.cap = num(val('cap')) > 0 ? num(val('cap')) : 20; e.cans0 = Math.max(0, Math.round(num(val('c0')))); save(); enqEvent(e); render(); toast('Збережено'); },
+  newMode: function (b) { ui.newMode = b.getAttribute('data-v'); render(); },
+  switchEv: function () { S.cur = val('es'); save(); render(); toast('Подію змінено'); },
+  newEv: function () {
+    var tr = ui.newMode === 'train', e;
+    if (tr) {
+      var vn = val('nvn') || S.venues[0];
+      e = newEvent({ name: val('nn').trim() || ('Тренування ' + vn), mode: 'train', venue: vn, tire: 'Таргум', start: val('ns') || dayStr(Date.now()), end: val('ne'), budget: num(val('nb')), tiresReady: num(val('nr')) });
+    } else {
+      var i = parseInt(val('np'), 10), pr = PRESETS[i];
+      e = newEvent({ name: val('nn').trim() || (pr ? pr[0] : 'Новий етап'), tire: pr ? pr[1] : 'Таргум', start: val('ns'), end: val('ne'), budget: num(val('nb')), tiresReady: num(val('nr')) });
+    }
+    var prev = ev(); e.fuelFmt = prev.fuelFmt; e.cans0 = 0; e.pids = prev.pids.slice(); e.carMap = JSON.parse(JSON.stringify(prev.carMap));
+    S.events.push(e); S.cur = e.id; save(); enqEvent(e); render(); toast('Подію створено');
+  },
+  saveEv: function () {
+    var e = ev(); e.name = val('en').trim() || e.name; e.tire = val('et'); e.budget = num(val('eb')); e.start = val('es1'); e.end = val('ee'); e.tiresReady = num(val('er')); e.barrel = num(val('el'));
+    save(); enqEvent(e); render(); toast('Збережено');
+  },
+  spOpen: function () { spOpen(false); },
+  spExit: function () { spExit(); },
+  spList: function () { if (CAM.rec) return; ui.spList = !ui.spList; spRender(); if (!ui.spList) camStart(); },
+  spLib: function () { spOpen(true); },
+  spPick: function () { if (CAM.rec) return; ui.spPick = !ui.spPick; ui.spPickA = ui.spPick; spRender(); ui.spPickA = false; },
+  spTan: function (b) { ui.spTan = b.getAttribute('data-v') === '1'; if (!ui.spTan) ui.spIds = (ui.spIds || []).slice(0, 1); spRender(); },
+  spPilot: function (b) {
+    var id = b.getAttribute('data-id'), s2 = (ui.spIds || []).slice();
+    if (!ui.spTan) { ui.spIds = [id]; ui.spPick = false; spRender(); return; }
+    var k = s2.indexOf(id); if (k >= 0) s2.splice(k, 1); else { if (s2.length >= 2) s2.shift(); s2.push(id); }
+    ui.spIds = s2; spRender();
+  },
+  spSes: function (b) { ui.spSes = b.getAttribute('data-v'); spRender(); },
+  spRec: function () { if (CAM.rec) camStop(true); else recStart(); },
+  spFlip: function () { if (CAM.rec) return; CAM.facing = CAM.facing === 'environment' ? 'user' : 'environment'; camOff(); camStart(); },
+  spZ: function (b) { camZoom(+b.getAttribute('data-v')); },
+  tgSend: function (b) { var id = b.getAttribute('data-id'); (S.clips || []).forEach(function (c) { if (c.id === id) tgQueue(c); }); var el = document.querySelector('[data-tgs="' + id + '"]'); (S.clips || []).forEach(function (c) { if (c.id === id && el) el.outerHTML = tgBtn(c); }); },
+  tgSaveTok: function () { var t = val('tgk').trim(); if (t !== S.tg.token) { S.tg.token = t; S.tg.chat = ''; S.tg.thread = ''; S.tg.title = ''; } save(); render(); toast(t ? 'Токен збережено' : 'Токен видалено'); },
+  tgBind: function () { if (ui.tgBinding) { ui.tgBinding = false; render(); return; } tgBind(); },
+  togTgAuto: function () { S.tg.auto = !S.tg.auto; save(); render(); },
+  spMk: function (b) { spMark(b.getAttribute('data-v')); },
+  spQ: function () { if (CAM.rec) return; ui.spQ = !ui.spQ; ui.spPick = false; ui.spQA = ui.spQ; spRender(); ui.spQA = false; },
+  spRes: function (b) { S.ui.spRes = +b.getAttribute('data-v'); save(); camOff(); spRender(); camStart(); },
+  spLite: function (b) { S.ui.spLite = b.getAttribute('data-v') === '1'; save(); camOff(); spRender(); camStart(); },
+  spFps: function (b) { S.ui.spFps = +b.getAttribute('data-v'); save(); camOff(); spRender(); camStart(); },
+  togSpGal: function () { S.ui.spGal = S.ui.spGal === false; save(); render(); },
+  spPlayId: function (b) { spoPlay(b.getAttribute('data-id')); },
+  carPick: function (b) { carPick(b.getAttribute('data-id')); },
+  udl: function (b) { udlOpen(b.getAttribute('data-id')); },
+  hist: function (b) { histOpen(b.getAttribute('data-id')); },
+  pOpen: function (b) {
+    var id = b.getAttribute('data-id'), reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    var done = function () { ui.pSel = id; ui.pOpen = true; ui.wRet = false; ui.wFrom = ''; render(); $('view').scrollTop = 0; };
+    vib(10);
+    if (document.startViewTransition && !reduce) { b.style.viewTransitionName = 'wcard'; document.documentElement.setAttribute('data-vt', 'card'); var t = document.startViewTransition(done); t.finished.then(function () { document.documentElement.removeAttribute('data-vt'); }); return; }
+    done();
+  },
+  pClose: function () {
+    var reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches, from = ui.pSel;
+    var done = function () { ui.pOpen = false; ui.wFrom = from; render(); $('view').scrollTop = 0; };
+    if (document.startViewTransition && !reduce) { document.documentElement.setAttribute('data-vt', 'card'); var t = document.startViewTransition(done); t.finished.then(function () { document.documentElement.removeAttribute('data-vt'); ui.wFrom = ''; var c = document.querySelector('.wc[style*="wcard"]'); if (c) c.style.viewTransitionName = ''; }); return; }
+    ui.wRet = true; done(); setTimeout(function () { ui.wRet = false; ui.wFrom = ''; }, 600);
+  },
+  ig: function (b) { var p = pilotById(b.getAttribute('data-id')), u = p && igUrl(p.ig); if (!u) return; if (window.PWNative && PWNative.open) nat('open', u); else window.open(u, '_blank'); },
+  carSet: function (b) { var e = ev(), pid = b.getAttribute('data-p'); e.carMap = e.carMap || {}; e.carMap[pid] = b.getAttribute('data-id'); save(); enqEvent(e); var o = $('cpk'); if (o) o.remove(); render(); toast('Авто на цей етап змінено'); },
+  togSpPre: function () { S.ui.spPre = S.ui.spPre === false; save(); render(); },
+  spPlay: function (b) { spoPlay(b.getAttribute('data-id')); },
+  spClose: function () { var o = $('spov'); if (o) o.remove(); },
+  spDrive: function (b) { var id = b.getAttribute('data-id'); S.clips.forEach(function (c) { if (c.id === id && c.url) window.open(c.url, '_blank'); }); },
+  spFree: function (b) { var id = b.getAttribute('data-id'); S.clips.forEach(function (c) { if (c.id === id && c.st === 'dr') { pDel('clip_' + id); c.has = false; save(); } }); A.spClose(); if (spOn) spRender(); toast('Пам’ять звільнено'); },
+  spDel: function (b) {
+    var id = b.getAttribute('data-id');
+    if (ui.spDel !== id) { ui.spDel = id; spRender(); setTimeout(function () { if (ui.spDel === id) { ui.spDel = ''; if (spOn) spRender(); } }, 3000); return; }
+    ui.spDel = ''; S.clips = S.clips.filter(function (c) { return c.id !== id; }); pDel('clip_' + id); pDel('clipth_' + id); save(); spRender(); toast('Відео видалено');
+  },
+  spSyncNow: function () { clipSync(true); },
+  togSpWifi: function () { S.ui.spWifi = !S.ui.spWifi; save(); render(); },
+  togSpFree: function () { S.ui.spFree = !S.ui.spFree; save(); render(); },
+  update: function () { updGo(); },
+  spShare: function (b) { var id = b.getAttribute('data-id'), c = null; S.clips.forEach(function (x) { if (x.id === id) c = x; }); if (!c) return;
+    pGet('clip_' + c.id).then(function (blob) { if (!blob) return toast('Файл видалено');
+      var ext = (c.mime || '').indexOf('webm') >= 0 ? '.webm' : '.mp4', f = new File([blob], 'RacingArt_' + fsafe(c.pilot) + '_' + c.id + ext, { type: (c.mime || 'video/mp4').split(';')[0] });
+      if (navigator.canShare && navigator.canShare({ files: [f] })) navigator.share({ files: [f] }).then(function () { c.gal = true; save(); }).catch(function () {}); else toast('Телефон не дає поділитися файлом');
+    }); },
+  joinCopy: function () { var u = joinUrl(); if (navigator.share) navigator.share({ title: 'Racing Art · Pit Wall', text: 'Pit Wall для iPhone: відкрийте в Safari → Поділитися → На початковий екран', url: u }).catch(function () {}); else copyText(u); },
+  joinCopyTxt: function () { copyText(joinUrl()); },
+  joinPaste: function () { var v = val('jin').trim(); if (joinApply(v, true)) { render(); } else toast('Посилання не розпізнано'); },
+  togJoinTg: function () { S.ui.joinTg = !S.ui.joinTg; save(); render(); },
+  updCheck: function () { updCheck(true); },
+  newToggle: function () { ui.newOpen = !ui.newOpen; render(); },
+  autoSave: function () {
+    var e = ev(), ch = false;
+    if ($('eu')) e.udl = val('eu').trim();
+    if ($('en')) { e.name = val('en').trim() || e.name; e.tire = val('et'); e.budget = num(val('eb')); e.start = val('es1'); e.end = val('ee'); ch = true; }
+    if ($('er')) { e.tiresReady = num(val('er')); ch = true; }
+    if ($('tf')) { S.tires.fund = num(val('tf')); S.tires.bu = num(val('tb')); S.tires.written = num(val('tw')); }
+    if ($('cap')) { S.cap = num(val('cap')) > 0 ? num(val('cap')) : 20; e.cans0 = Math.max(0, Math.round(num(val('c0')))); ch = true; if ($('el')) e.barrel = num(val('el')); }
+    save(); if (ch) enqEvent(e); renderHdr();
+    var m = $('view'), h = document.querySelector('.ac.on .ah small'); if (h && $('er')) h.textContent = fmt(calc().ready) + ' з ' + fmt((+e.tiresReady || 0) + calc().mounted);
+  },
+  saveStock: function () { S.tires.fund = num(val('tf')); S.tires.bu = num(val('tb')); S.tires.written = num(val('tw')); save(); render(); toast('Оновлено'); },
+  setSec: function (b) {
+    var k = b.getAttribute('data-v'); ui.setOpen = ui.setOpen === k ? '' : k; ui.catEdit = -1; render();
+    var on = document.querySelector('.ac.on'); if (on) $('view').scrollTop = Math.max(0, on.offsetTop - 12); else $('view').scrollTop = 0;
+  },
+  partTog: function (b) {
+    var e = ev(), id = b.getAttribute('data-id'), i = e.pids.indexOf(id);
+    if (i >= 0) e.pids.splice(i, 1); else e.pids.push(id);
+    save(); enqEvent(e); render();
+  },
+  partAll: function () { var e = ev(); e.pids = S.pilots.map(function (p) { return p.id; }); save(); enqEvent(e); render(); },
+  partNone: function () { var e = ev(); e.pids = []; save(); enqEvent(e); render(); },
+  catEdit: function (b) { ui.catEdit = +b.getAttribute('data-i'); render(); var i = $('ce'); if (i) { i.focus(); i.select(); } },
+  catCancel: function () { ui.catEdit = -1; render(); },
+  catSave: function (b) {
+    var i = +b.getAttribute('data-i'), n = val('ce').trim(), old = S.cats[i];
+    if (!n) return toast('Вкажи назву');
+    if (S.cats.some(function (z, k) { return k !== i && z.toLowerCase() === n.toLowerCase(); })) return toast('Така категорія вже є');
+    S.cats[i] = n; ui.catEdit = -1;
+    if (n !== old) S.log.forEach(function (x) { if (x.t === 'expense' && x.cat === old) { x.cat = n; q({ op: 'upsert', sheet: 'Витрати', id: x.id, row: rowFor(x) }); } });
+    if (ui.f.cat === old) ui.f.cat = n;
+    save(); render(); toast('Збережено');
+  },
+  catDel: function (b) {
+    var i = +b.getAttribute('data-i'); if (S.cats.length <= 1) return toast('Потрібна хоча б одна категорія');
+    var old = S.cats.slice(); S.cats.splice(i, 1); ui.catEdit = -1; if (ui.f.cat === old[i]) ui.f.cat = S.cats[0]; save(); render();
+    toast('Категорію видалено', function () { S.cats = old; save(); render(); toast('Повернуто'); });
+  },
+  addCat: function () { var n = val('nc').trim(); if (!n) return; if (S.cats.indexOf(n) < 0) S.cats.push(n); save(); render(); toast('Додано'); },
+  syAuto: function () { S.sync.auto = !S.sync.auto; save(); render(); if (S.sync.auto) syncSoon(300); },
+  sySave: function () {
+    S.sync.url = val('sy').trim(); S.sync.token = val('st').trim(); S.sync.err = ''; save(); render();
+    if (!S.sync.url) return toast('Збережено');
+    fetch(S.sync.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ token: S.sync.token, items: [] }) }).then(function (r) { return r.json(); })
+      .then(function (r) { if (r && r.ok) { toast('Звʼязок є'); syncSoon(300); } else { S.sync.err = String(r && r.error || 'помилка'); save(); render(); toast('Скрипт відповів помилкою'); } })
+      .catch(function () { toast('Немає звʼязку зі скриптом'); });
+  },
+  syNow: function () { S.sync.url = val('sy').trim() || S.sync.url; S.sync.token = val('st').trim(); save(); syncNow(true); },
+  syAll: function () { S.sync.url = val('sy').trim() || S.sync.url; S.sync.token = val('st').trim(); if (!S.sync.url) return toast('Вкажи адресу скрипта'); enqAll(); S.cars.forEach(function (c) { c.photos.forEach(function (pid) { q({ op: 'photo', carId: c.id, photoId: pid }); }); }); S.pilots.forEach(function (p) { if (p.photo) q({ op: 'photo', pilotId: p.id, photoId: p.photo }); }); render(); syncSoon(300); toast('Поставлено в чергу'); },
+  tmGo: function () {
+    var t = S.timer;
+    if (t.run) { t.acc += Date.now() - t.start; t.run = false; t.start = 0; } else { t.start = Date.now(); t.run = true; }
+    save(); tmLoop(); refresh();
+  },
+  tmReset: function () { S.timer = { run: false, start: 0, acc: 0 }; save(); tmLoop(); refresh(); },
+  tmSave: function () {
+    var ms = elapsed(); if (ms < 1000) return toast('Таймер порожній');
+    var note = (val('tn') || '').trim(); S.timer = { run: false, start: 0, acc: 0 }; tmLoop();
+    snapF(); addLog({ t: 'time', ms: ms, note: note }, false, 'Час збережено · ' + dfmt(ms)); shClose();
+  },
+  xlsx: exportXlsx, backup: backup
+};
+document.addEventListener('click', function (e) {
+  if (e.target.id === 'tu') { if (tUndo) { var f = tUndo; tUndo = null; $('toast').classList.remove('show'); f(); } return; }
+  var t = e.target.closest('[data-tab]');
+  var hb = e.target.closest('button'); if (hb && hb.getAttribute('data-act') !== 'spRec') vib(8);
+  if (t) { var oldTab = ui.tab, nt = t.getAttribute('data-tab'); if (nt === 'set' && ui.tab === 'set') nt = 'dash'; if (nt === 'pil' && ui.tab === 'pil' && ui.pOpen) { A.pClose(); return; } if (nt === 'pil' && ui.tab !== 'pil') ui.pOpen = false; if (nt !== ui.tab) ui.anim = true; ui.tab = nt; if (nt === 'set') { ui.setOpen = t.getAttribute('data-open') || ''; ui.setScroll = !!ui.setOpen; } ui.edit = null; shClose();
+    var ord = ['dash', 'log', 'rep', 'pil', 'set'], moved = nt !== oldTab, reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (moved && document.startViewTransition && !reduce) { document.documentElement.setAttribute('data-dir', ord.indexOf(nt) >= ord.indexOf(oldTab) ? 'f' : 'b'); document.startViewTransition(function () { render(); $('view').scrollTop = 0; }); }
+    else { render(); $('view').scrollTop = 0; }
+    return; }
+  var b = e.target.closest('[data-act]');
+  if (b && A[b.getAttribute('data-act')]) A[b.getAttribute('data-act')](b);
+});
+document.addEventListener('submit', function (e) {
+  if (e.target.id === 'qf') {
+    e.preventDefault(); var i = $('qi'), v = i.value.trim(); if (!v) return; i.value = '';
+    var lines = chatDo(v).filter(Boolean); render(); $('qr').innerHTML = lines.join('');
+  }
+});
+document.addEventListener('change', function (e) {
+  if (e.target.id === 'es') { A.switchEv(); return; }
+  if (e.target.getAttribute && e.target.getAttribute('data-as')) { A.autoSave(); return; }
+  var co = e.target.getAttribute && e.target.getAttribute('data-car-of');
+  if (co) { var ev0 = ev(); ev0.carMap[co] = e.target.value; save(); enqEvent(ev0); render(); return; }
+  var u = e.target.getAttribute && e.target.getAttribute('data-ui');
+  if (u) ui[u] = e.target.value;
+  if (e.target.id === 'rf' && e.target.files && e.target.files[0]) {
+    var r = new FileReader();
+    r.onload = function () { try { var d = JSON.parse(r.result); if (d && (d.v === 1 || d.v === 2) && d.events && d.events.length) { S = normalize(d); save(); render(); toast('Відновлено'); } else toast('Невірний файл'); } catch (x) { toast('Невірний файл'); } };
+    r.readAsText(e.target.files[0]);
+  }
+  if (e.target.id === 'pf' && e.target.files && e.target.files[0] && ui.edit && ui.edit.k === 'car') {
+    var f = e.target.files[0], ed = ui.edit;
+    shrink(f).then(function (b) { var pid = uid('ph'); return pPut(pid, b).then(function () {
+      if (ed.id) { var car = carById(ed.id); if (!car) return; car.photos.push(pid); save(); q({ op: 'photo', carId: car.id, photoId: pid }); }
+      else { (ed.pend = ed.pend || []).push(pid); }
+      refreshStrip(); toast('Фото додано');
+    }); }).catch(function () { toast('Не вдалося додати фото'); });
+    e.target.value = '';
+  }
+  if (e.target.id === 'ppf' && e.target.files && e.target.files[0] && ui.edit && ui.edit.k === 'pilot') {
+    var f2 = e.target.files[0], ed2 = ui.edit;
+    shrink(f2).then(function (b) { var pid = uid('ph'); return pPut(pid, b).then(function () {
+      var old = '';
+      if (ed2.id) { var pl = pilotById(ed2.id); if (!pl) return; old = pl.photo; pl.photo = pid; save(); q({ op: 'photo', pilotId: pl.id, photoId: pid }); }
+      else { old = ed2.pend; ed2.pend = pid; }
+      if (old) { pDel(old); delete urlCache[old]; }
+      var av = $('pav'); if (av) { av.setAttribute('data-pid', pid); av.classList.remove('has'); av.style.backgroundImage = ''; hydrate(); }
+      toast('Фото додано');
+    }); }).catch(function () { toast('Не вдалося додати фото'); });
+    e.target.value = '';
+  }
+});
+var tx0 = 0, ty0 = 0, tOn = false;
+document.addEventListener('touchstart', function (e) { tOn = ui.tab === 'pil' && ui.pOpen && !ui.edit && !ui.sh && e.touches.length === 1 && !!(e.target.closest && e.target.closest('#view') && !e.target.closest('.pchips, input, select, textarea, .sheet')); if (tOn) { tx0 = e.touches[0].clientX; ty0 = e.touches[0].clientY; } }, { passive: true });
+document.addEventListener('touchend', function (e) {
+  if (!tOn) return; tOn = false;
+  var t = e.changedTouches[0], dx = t.clientX - tx0, dy = t.clientY - ty0;
+  if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy) * 1.4) return;
+  var i = 0; S.pilots.forEach(function (p, k) { if (p.id === ui.pSel) i = k; });
+  var j = i + (dx < 0 ? 1 : -1); if (j < 0 || j >= S.pilots.length) return;
+  ui.pSel = S.pilots[j].id; ui.slide = dx < 0 ? 'l' : 'r'; render();
+}, { passive: true });
+window.addEventListener('online', function () { syncSoon(500); clipSoon(1500); tgSoon(2500); });
+document.addEventListener('visibilitychange', function () { if (document.hidden && (CAM.on || CAM.rec)) camStop(true); else if (!document.hidden && spOn) spStart(); });
+document.addEventListener('visibilitychange', function () { if (!document.hidden) syncSoon(800); });
+
+var PWA_URL = 'https://vlnsk.github.io/PitWall-releases/app/';
+function isStandalone() { return !!(window.navigator.standalone || (window.matchMedia && matchMedia('(display-mode: standalone)').matches)); }
+function b64u(s) { return btoa(unescape(encodeURIComponent(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
+function unb64u(s) { s = s.replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; return decodeURIComponent(escape(atob(s))); }
+function copyText(t) { try { navigator.clipboard.writeText(t).then(function () { toast('Посилання скопійовано'); }, function () { prompt('Скопіюйте посилання', t); }); } catch (e) { prompt('Скопіюйте посилання', t); } }
+function joinUrl() {
+  var j = { v: 1, ts: Date.now(), px: S.udlProxy || S.sync.url || '', u: (ev().udl || ''), p: S.pilots.map(function (p) { return [p.name, p.num || '', p.udl || '', p.ig || '']; }) };
+  if (S.ui.joinTg && S.tg.token && S.tg.chat) j.tg = [S.tg.token, S.tg.chat, S.tg.thread || '', S.tg.title || ''];
+  return PWA_URL + '#join=' + b64u(JSON.stringify(j));
+}
+function joinApply(str, manual) {
+  var m = /#?join=([A-Za-z0-9_\-]+)/.exec(str || ''); if (!m) return false; var j;
+  try { j = JSON.parse(unb64u(m[1])); } catch (e) { return false; }
+  if (!j || !j.v) return false; if (!manual && S.joinTs && S.joinTs >= j.ts) return true;
+  if (j.px) S.udlProxy = j.px; if (j.u && !ev().udl) ev().udl = j.u;
+  (j.p || []).forEach(function (a) {
+    var p = null; S.pilots.forEach(function (x) { if (x.name.toLowerCase() === String(a[0]).toLowerCase()) p = x; });
+    if (!p) { p = { id: uid('p'), name: a[0], num: '', carId: '', notes: '' }; S.pilots.push(p); }
+    if (a[1]) p.num = a[1]; if (a[2]) p.udl = a[2]; if (a[3]) p.ig = a[3];
+  });
+  if (j.tg) { S.tg.token = j.tg[0]; S.tg.chat = j.tg[1]; S.tg.thread = j.tg[2]; S.tg.title = j.tg[3]; }
+  S.joinTs = j.ts; save(); toast('Команду Racing Art підключено'); return true;
+}
+function pwaBoot() {
+  if (isNative()) return;
+  joinApply(location.hash, false);
+  if ('serviceWorker' in navigator && location.protocol === 'https:' && !/localhost/.test(location.hostname)) navigator.serviceWorker.register('sw.js').catch(function () {});
+}
+document.addEventListener('visibilitychange', function () { if (!document.hidden && isNative() && Date.now() - UPD.at > 60000) updCheck(false); });
+pwaBoot(); applyPrefs(); buildTabs(); window.pwIns(); render(); tmLoop(); syncSoon(1500); clipSoon(5000); setTimeout(function () { updCheck(false); }, 2500); tgSoon(4000);
+})();
